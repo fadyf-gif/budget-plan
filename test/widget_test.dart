@@ -26,7 +26,16 @@ void main() {
     expect(find.text('Your household at a glance'), findsOneWidget);
   });
 
-  testWidgets('household tab is created when selected', (tester) async {\n    await tester.pumpWidget(const BudgetPlannerApp());\n    await tester.pumpAndSettle();\n    await tester.tap(find.text('Household').last);\n    await tester.pumpAndSettle();\n    expect(find.text('Household overview'), findsOneWidget);\n    expect(find.text('Add member'), findsOneWidget);\n  });\n\n  testWidgets('settings tab is created only when selected', (tester) async {
+  testWidgets('household tab is created when selected', (tester) async {
+    await tester.pumpWidget(const BudgetPlannerApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Household').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Household overview'), findsOneWidget);
+    expect(find.text('Add member'), findsOneWidget);
+  });
+
+  testWidgets('settings tab is created only when selected', (tester) async {
     await tester.pumpWidget(const BudgetPlannerApp());
     await tester.pumpAndSettle();
 
