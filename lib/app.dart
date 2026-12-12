@@ -5,6 +5,7 @@ import 'app_theme.dart';
 import 'screens/accounts_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/goals_screen.dart';
+import 'screens/household_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/transactions_screen.dart';
 
@@ -70,7 +71,7 @@ class _BudgetPlannerAppState extends State<BudgetPlannerApp> {
     }
 
     return MaterialApp(
-      title: 'Budget Planner',
+      title: 'Financial Planner',
       debugShowCheckedModeBanner: false,
       theme: BudgetTheme.light(_palette),
       darkTheme: BudgetTheme.dark(_palette),
@@ -110,7 +111,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    _pages = List<Widget?>.filled(5, null);
+    _pages = List<Widget?>.filled(6, null);
     _pages[0] = const DashboardScreen();
   }
 
@@ -119,12 +120,14 @@ class _AppShellState extends State<AppShell> {
       case 0:
         return const DashboardScreen();
       case 1:
-        return const TransactionsScreen();
+        return const HouseholdScreen();
       case 2:
-        return const AccountsScreen();
+        return const TransactionsScreen();
       case 3:
-        return const GoalsScreen();
+        return const AccountsScreen();
       case 4:
+        return const GoalsScreen();
+      case 5:
         return SettingsScreen(
           palette: widget.palette,
           themeMode: widget.themeMode,
@@ -146,6 +149,7 @@ class _AppShellState extends State<AppShell> {
   static const _destinations = <_Destination>[
     _Destination('Overview', Icons.space_dashboard_outlined,
         Icons.space_dashboard),
+    _Destination('Household', Icons.people_outline, Icons.people),
     _Destination('Transactions', Icons.receipt_long_outlined, Icons.receipt_long),
     _Destination('Accounts', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
     _Destination('Goals', Icons.flag_outlined, Icons.flag),
@@ -154,6 +158,10 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    // Settings is rebuilt with the latest theme selection; other pages remain cached.
+    if (_pages.length > 5 && _pages[5] != null) {
+      _pages[5] = _createPage(5);
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final desktop = constraints.maxWidth >= 850;
@@ -248,7 +256,7 @@ class _BrandMark extends StatelessWidget {
           const SizedBox(width: 12),
           Flexible(
             child: Text(
-              'Budget Planner',
+              'Financial Planner',
               maxLines: 1,
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w800,
