@@ -95,8 +95,8 @@ class SettingsScreen extends StatelessWidget {
                 elevation: 0,
                 child: ListTile(
                   leading: Icon(Icons.info_outline),
-                  title: Text('Budget Planner'),
-                  subtitle: Text('Foundation build · Version 0.1.0'),
+                  title: Text('Financial Planner'),
+                  subtitle: Text('Financial planning workspace'),
                 ),
               ),
             ],
