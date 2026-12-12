@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_theme.dart';
+import 'screens/accounts_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/goals_screen.dart';
 import 'screens/settings_screen.dart';
@@ -109,6 +110,7 @@ class _AppShellState extends State<AppShell> {
     _Destination('Overview', Icons.space_dashboard_outlined,
         Icons.space_dashboard),
     _Destination('Transactions', Icons.receipt_long_outlined, Icons.receipt_long),
+    _Destination('Accounts', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
     _Destination('Goals', Icons.flag_outlined, Icons.flag),
     _Destination('Settings', Icons.tune_outlined, Icons.tune),
   ];
@@ -118,6 +120,7 @@ class _AppShellState extends State<AppShell> {
     final pages = [
       const DashboardScreen(),
       const TransactionsScreen(),
+      const AccountsScreen(),
       const GoalsScreen(),
       SettingsScreen(
         palette: widget.palette,
