@@ -1,22 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum _EntryType { expense, income }
-
-class _Transaction {
-  const _Transaction({
-    required this.title,
-    required this.category,
-    required this.amount,
-    required this.date,
-    required this.type,
-  });
-
-  final String title;
-  final String category;
-  final double amount;
-  final DateTime date;
-  final _EntryType type;
-}
+import '../data/financial_database.dart';
 
 class TransactionsScreen extends StatefulWidget {
   const TransactionsScreen({super.key});
@@ -26,146 +10,246 @@ class TransactionsScreen extends StatefulWidget {
 }
 
 class _TransactionsScreenState extends State<TransactionsScreen> {
-  final _titleController = TextEditingController();
+  final _descriptionController = TextEditingController();
   final _amountController = TextEditingController();
-  final List<_Transaction> _transactions = [];
-  final List<String> _categories = [
-    'Housing',
-    'Groceries',
-    'Transportation',
-    'Family',
-    'Dining',
-    'Shopping',
-    'Healthcare',
-    'Entertainment',
-    'Income',
-    'Other',
+  final _categories = const [
+    'Housing', 'Groceries', 'Transportation', 'Family', 'Dining',
+    'Shopping', 'Healthcare', 'Entertainment', 'Income', 'Other',
   ];
+
+  List<FinancialAccount> _accounts = [];
+  List<Map<String, Object?>> _entries = [];
+  bool _loading = true;
   String _category = 'Groceries';
-  _EntryType _type = _EntryType.expense;
+  String _entryType = 'expense';
+  int? _accountId;
+  int? _destinationAccountId;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
 
   @override
   void dispose() {
-    _titleController.dispose();
+    _descriptionController.dispose();
     _amountController.dispose();
     super.dispose();
   }
 
-  void _addTransaction(BuildContext dialogContext) {
-    final title = _titleController.text.trim();
-    final amount = double.tryParse(_amountController.text.trim());
-    if (title.isEmpty || amount == null || amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a description and a valid amount.')),
-      );
-      return;
-    }
+  Future<void> _refresh() async {
+    final database = FinancialDatabase.instance;
+    final results = await Future.wait([
+      database.getAccounts(),
+      database.getEntries(),
+    ]);
+    if (!mounted) return;
+    final accounts = results[0] as List<FinancialAccount>;
     setState(() {
-      _transactions.insert(
-        0,
-        _Transaction(
-          title: title,
-          category: _category,
-          amount: amount,
-          date: DateTime.now(),
-          type: _type,
-        ),
-      );
-      _titleController.clear();
-      _amountController.clear();
+      _accounts = accounts;
+      _entries = results[1] as List<Map<String, Object?>>;
+      _accountId = accounts.any((item) => item.id == _accountId)
+          ? _accountId
+          : (accounts.isEmpty ? null : accounts.first.id);
+      _destinationAccountId = accounts.length > 1
+          ? accounts.firstWhere((item) => item.id != _accountId).id
+          : null;
+      _loading = false;
     });
-    Navigator.of(dialogContext).pop();
+  }
+
+  String _money(int cents) {
+    final amount = cents.abs() / 100;
+    return (cents < 0 ? '-\$' : '\$') + amount.toStringAsFixed(2);
+  }
+
+  String _accountName(int? id) {
+    for (final account in _accounts) {
+      if (account.id == id) return account.name;
+    }
+    return 'Unknown account';
   }
 
   Future<void> _showAddDialog() async {
-    await showModalBottomSheet<void>(
+    if (_accounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Create an account before adding transactions.')),
+      );
+      return;
+    }
+    _descriptionController.clear();
+    _amountController.clear();
+    _entryType = 'expense';
+    _category = 'Groceries';
+    _accountId = _accounts.first.id;
+    _destinationAccountId = _accounts.length > 1 ? _accounts[1].id : null;
+
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final theme = Theme.of(context);
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final isTransfer = _entryType == 'transfer';
+          final availableDestinations = _accounts
+              .where((account) => account.id != _accountId)
+              .toList();
           return Padding(
             padding: EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              MediaQuery.of(context).viewInsets.bottom + 24,
+              20, 8, 20, MediaQuery.of(context).viewInsets.bottom + 24,
             ),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Add transaction',
-                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                  Text('Add financial entry',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          )),
                   const SizedBox(height: 16),
-                  SegmentedButton<_EntryType>(
+                  SegmentedButton<String>(
                     segments: const [
-                      ButtonSegment(
-                        value: _EntryType.expense,
-                        icon: Icon(Icons.north_east_rounded),
-                        label: Text('Expense'),
-                      ),
-                      ButtonSegment(
-                        value: _EntryType.income,
-                        icon: Icon(Icons.south_west_rounded),
-                        label: Text('Income'),
-                      ),
+                      ButtonSegment(value: 'expense', label: Text('Expense')),
+                      ButtonSegment(value: 'income', label: Text('Income')),
+                      ButtonSegment(value: 'transfer', label: Text('Transfer')),
                     ],
-                    selected: {_type},
-                    onSelectionChanged: (value) {
-                      setDialogState(() {
-                        _type = value.first;
-                        _category = _type == _EntryType.income ? 'Income' : 'Groceries';
+                    selected: {_entryType},
+                    onSelectionChanged: (selection) {
+                      setSheetState(() {
+                        _entryType = selection.first;
+                        _category = _entryType == 'income'
+                            ? 'Income'
+                            : 'Groceries';
+                        if (_entryType == 'transfer' &&
+                            _accounts.length < 2) {
+                          _destinationAccountId = null;
+                        }
                       });
                     },
                   ),
                   const SizedBox(height: 14),
                   TextField(
-                    controller: _titleController,
+                    controller: _descriptionController,
                     autofocus: true,
                     decoration: const InputDecoration(
-                      labelText: 'Description or merchant',
-                      hintText: 'e.g. Weekly grocery shopping',
+                      labelText: 'Description',
+                      hintText: 'e.g. Grocery shopping or salary',
                     ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _amountController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
                       labelText: 'Amount',
-                      prefixText: r'$ ',
+                      prefixText: '\$ ',
                       suffixText: 'CAD',
                     ),
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    value: _category,
-                    decoration: const InputDecoration(labelText: 'Category'),
-                    items: _categories
-                        .where((item) => _type == _EntryType.income
-                            ? item == 'Income' || item == 'Other'
-                            : item != 'Income')
-                        .map((item) => DropdownMenuItem(value: item, child: Text(item)))
+                  DropdownButtonFormField<int>(
+                    value: _accountId,
+                    decoration: InputDecoration(
+                      labelText: isTransfer ? 'From account' : 'Account',
+                    ),
+                    items: _accounts
+                        .map((account) => DropdownMenuItem(
+                              value: account.id,
+                              child: Text(account.name),
+                            ))
                         .toList(),
-                    onChanged: (value) => setDialogState(() => _category = value ?? 'Other'),
+                    onChanged: (value) => setSheetState(() {
+                      _accountId = value;
+                      if (_destinationAccountId == value) {
+                        _destinationAccountId = _accounts
+                            .where((account) => account.id != value)
+                            .firstOrNull
+                            ?.id;
+                      }
+                    }),
                   ),
-                  const SizedBox(height: 12),
-                  const ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.account_balance_outlined),
-                    title: Text('Account'),
-                    subtitle: Text('Default household account · account management coming next'),
-                  ),
-                  const SizedBox(height: 12),
+                  if (isTransfer) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: availableDestinations.any(
+                              (account) => account.id == _destinationAccountId)
+                          ? _destinationAccountId
+                          : null,
+                      decoration:
+                          const InputDecoration(labelText: 'To account'),
+                      items: availableDestinations
+                          .map((account) => DropdownMenuItem(
+                                value: account.id,
+                                child: Text(account.name),
+                              ))
+                          .toList(),
+                      onChanged: (value) =>
+                          setSheetState(() => _destinationAccountId = value),
+                    ),
+                    if (availableDestinations.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text('Add another account to make a transfer.'),
+                      ),
+                  ] else ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: _category,
+                      decoration: const InputDecoration(labelText: 'Category'),
+                      items: _categories
+                          .where((item) => _entryType == 'income'
+                              ? item == 'Income' || item == 'Other'
+                              : item != 'Income')
+                          .map((item) => DropdownMenuItem(
+                                value: item,
+                                child: Text(item),
+                              ))
+                          .toList(),
+                      onChanged: (value) =>
+                          setSheetState(() => _category = value ?? 'Other'),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: _addTransaction,
+                      onPressed: () async {
+                        final description = _descriptionController.text.trim();
+                        final amount = double.tryParse(
+                          _amountController.text.trim().replaceAll(',', ''),
+                        );
+                        if (description.isEmpty ||
+                            amount == null ||
+                            amount <= 0 ||
+                            _accountId == null ||
+                            (isTransfer &&
+                                (_destinationAccountId == null ||
+                                    _destinationAccountId == _accountId))) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Check the description, amount and account selection.'),
+                            ),
+                          );
+                          return;
+                        }
+                        await FinancialDatabase.instance.addEntry(
+                          accountId: _accountId!,
+                          destinationAccountId:
+                              isTransfer ? _destinationAccountId : null,
+                          entryType: _entryType,
+                          amountCents: (amount * 100).round(),
+                          description: description,
+                          category: isTransfer ? 'Transfer' : _category,
+                        );
+                        if (context.mounted) {
+                          Navigator.of(sheetContext).pop(true);
+                        }
+                      },
                       icon: const Icon(Icons.check),
-                      label: const Text('Save transaction'),
+                      label: const Text('Save entry'),
                     ),
                   ),
                 ],
@@ -175,91 +259,161 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         },
       ),
     );
+    if (saved == true) _refresh();
   }
 
-  String _money(double amount) => r'$' + amount.toStringAsFixed(2);
+  Future<void> _deleteEntry(int id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete entry?'),
+        content: const Text('This will update the affected account balances.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await FinancialDatabase.instance.deleteEntry(id);
+      _refresh();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-
     return Scaffold(
-      appBar: AppBar(title: const Text('Transactions')),
+      appBar: AppBar(
+        title: const Text('Transactions'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddDialog,
         icon: const Icon(Icons.add),
-        label: const Text('Add transaction'),
+        label: const Text('Add entry'),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          child: _transactions.isEmpty
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _entries.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(28),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.receipt_long_outlined, size: 52, color: colors.primary),
+                        Icon(Icons.receipt_long_outlined,
+                            size: 52, color: colors.primary),
                         const SizedBox(height: 14),
-                        Text('Your transactions will appear here',
-                          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                          textAlign: TextAlign.center),
+                        Text('No financial entries yet',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            )),
                         const SizedBox(height: 7),
-                        Text(
-                          'Record household income and expenses manually. Your entries are currently temporary and will be stored permanently when the database layer is added.',
+                        const Text(
+                          'Record income, expenses and transfers between your household accounts.',
                           textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurface.withValues(alpha: 0.62),
-                          ),
                         ),
                         const SizedBox(height: 18),
                         FilledButton.icon(
                           onPressed: _showAddDialog,
                           icon: const Icon(Icons.add),
-                          label: const Text('Add your first transaction'),
+                          label: const Text('Add first entry'),
                         ),
                       ],
                     ),
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
-                  itemCount: _transactions.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final item = _transactions[index];
-                    final isIncome = item.type == _EntryType.income;
-                    return Card(
-                      elevation: 0,
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: (isIncome ? Colors.green : colors.primary)
-                              .withValues(alpha: 0.12),
-                          child: Icon(
-                            isIncome ? Icons.south_west : Icons.north_east,
-                            color: isIncome ? Colors.green : colors.primary,
+              : RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                    itemCount: _entries.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final entry = _entries[index];
+                      final type = entry['entry_type'] as String;
+                      final amount = entry['amount_cents'] as int;
+                      final sourceId = entry['account_id'] as int;
+                      final destinationId =
+                          entry['destination_account_id'] as int?;
+                      final date = DateTime.parse(
+                        entry['occurred_at'] as String,
+                      ).toLocal();
+                      final isIncome = type == 'income';
+                      final isTransfer = type == 'transfer';
+                      final title = entry['description'] as String;
+                      final subtitle = isTransfer
+                          ? _accountName(sourceId) +
+                              ' → ' +
+                              _accountName(destinationId) +
+                              ' · ' +
+                              date.toString().split(' ').first
+                          : (entry['category'] as String) +
+                              ' · ' +
+                              _accountName(sourceId) +
+                              ' · ' +
+                              date.toString().split(' ').first;
+                      return Card(
+                        elevation: 0,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: (isIncome
+                                    ? Colors.green
+                                    : isTransfer
+                                        ? Colors.blue
+                                        : colors.primary)
+                                .withValues(alpha: 0.12),
+                            child: Icon(
+                              isIncome
+                                  ? Icons.south_west
+                                  : isTransfer
+                                      ? Icons.swap_horiz
+                                      : Icons.north_east,
+                              color: isIncome
+                                  ? Colors.green
+                                  : isTransfer
+                                      ? Colors.blue
+                                      : colors.primary,
+                            ),
                           ),
-                        ),
-                        title: Text(item.title,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(item.category + ' · ' +
-                            item.date.toLocal().toString().split(' ').first),
-                        trailing: Text(
-                          (isIncome ? '+' : '−') + _money(item.amount),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: isIncome ? Colors.green : colors.onSurface,
+                          title: Text(title,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700)),
+                          subtitle: Text(subtitle),
+                          trailing: Text(
+                            (isIncome ? '+' : isTransfer ? '' : '−') +
+                                _money(amount),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: isIncome
+                                  ? Colors.green
+                                  : isTransfer
+                                      ? Colors.blue
+                                      : colors.onSurface,
+                            ),
                           ),
+                          onLongPress: () =>
+                              _deleteEntry(entry['id'] as int),
                         ),
-                        onLongPress: () => setState(() => _transactions.removeAt(index)),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-        ),
-      ),
     );
   }
 }
