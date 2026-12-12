@@ -44,6 +44,14 @@ jobs:
       - name: Generate Android runner
         run: flutter create --platforms=android .
 
+      - name: Generate dollar sign launcher icon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          convert assets/branding/dollar_mark.svg -resize 1024x1024 assets/branding/dollar_mark.png
+          flutter pub get
+          dart run flutter_launcher_icons
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -75,6 +83,14 @@ jobs:
 
       - name: Generate Windows runner
         run: flutter create --platforms=windows .
+
+      - name: Set app name and dollar sign icon
+        shell: pwsh
+        run: |
+          choco install imagemagick.app -y --no-progress
+          magick assets/branding/dollar_mark.svg -resize 256x256 assets/branding/dollar_mark.png
+          magick assets/branding/dollar_mark.png windows/runner/resources/app_icon.ico
+          (Get-Content windows/runner/main.cpp) -replace 'budget_plan', 'Financial Planner' | Set-Content windows/runner/main.cpp
 
       - name: Install dependencies
         run: flutter pub get
