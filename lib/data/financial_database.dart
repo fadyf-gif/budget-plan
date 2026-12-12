@@ -194,11 +194,12 @@ class FinancialDatabase {
   }
 
   Future<void> archiveAccount(int accountId) async {
-    final count = Sqflite.firstIntValue(await database.rawQuery(
-      'SELECT COUNT(*) FROM entries WHERE account_id = ? OR destination_account_id = ?',
+    final rows = await database.rawQuery(
+      'SELECT COUNT(*) AS total FROM entries WHERE account_id = ? OR destination_account_id = ?',
       [accountId, accountId],
-    ));
-    if ((count ?? 0) > 0) {
+    );
+    final count = rows.first['total'] as int;
+    if (count > 0) {
       throw StateError('This account has financial history and cannot be archived.');
     }
     await database.update(
