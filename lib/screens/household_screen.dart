@@ -98,7 +98,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
             const Divider(),Text('Estimated net: '+money(estimate.netAnnualCents/100)+' annually · '+money(estimate.netMonthlyCents/100)+' monthly'),
             Text('Income tax: '+money(estimate.totalTaxCents/100)+' · CPP/CPP2: '+money((estimate.cppCents+estimate.cpp2Cents)/100)+' · EI: '+money(estimate.eiCents/100)),
             Text('Registered account balances — RRSP: '+money(n(m['rrspBalance']))+' · TFSA: '+money(n(m['tfsaBalance']))),
-            Text('RRSP estimated tax reduction: '+money(refund)+' · TFSA tax deduction: \\$0'),
+            Text('RRSP estimated tax reduction: '+money(refund)+' · TFSA tax deduction: \$0'),
           ],
           if(!earner)...[
             const Divider(),
