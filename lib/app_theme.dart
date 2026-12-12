@@ -50,18 +50,21 @@ class BudgetTheme {
         surface = isDark ? const Color(0xFF1A2922) : const Color(0xFFFFFFFF);
         accent = const Color(0xFFC6A76B);
         text = isDark ? const Color(0xFFE8EEE8) : const Color(0xFF244A3B);
+        break;
       case BudgetPalette.midnight:
         seed = const Color(0xFF62C5AE);
         background = isDark ? const Color(0xFF101C30) : const Color(0xFFEAF0F5);
         surface = isDark ? const Color(0xFF1B2B43) : const Color(0xFFFFFFFF);
         accent = const Color(0xFF62C5AE);
         text = isDark ? const Color(0xFFF2F8F5) : const Color(0xFF1B2B43);
+        break;
       case BudgetPalette.sand:
         seed = const Color(0xFFB96F52);
         background = isDark ? const Color(0xFF241D19) : const Color(0xFFF5EDE1);
         surface = isDark ? const Color(0xFF352A23) : const Color(0xFFFFFBF5);
         accent = const Color(0xFFB96F52);
         text = isDark ? const Color(0xFFF4E8DA) : const Color(0xFF714B39);
+        break;
     }
 
     final scheme = ColorScheme.fromSeed(
