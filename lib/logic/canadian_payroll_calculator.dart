@@ -69,7 +69,7 @@ class CanadianPayrollCalculator {
     if (income <= 48000) return 300 + (income - 36000) * .06;
     if (income <= 72000) return 450 + (income - 48000) * .25;
     if (income <= 200000) return 600;
-    return 600;
+    return 750;
   }
 
   static CanadianPayrollEstimate calculate({
