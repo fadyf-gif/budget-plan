@@ -5,6 +5,7 @@ import 'app_theme.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/goals_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/transactions_screen.dart';
 
 class BudgetPlannerApp extends StatefulWidget {
   const BudgetPlannerApp({super.key});
@@ -107,6 +108,7 @@ class _AppShellState extends State<AppShell> {
   static const _destinations = <_Destination>[
     _Destination('Overview', Icons.space_dashboard_outlined,
         Icons.space_dashboard),
+    _Destination('Transactions', Icons.receipt_long_outlined, Icons.receipt_long),
     _Destination('Goals', Icons.flag_outlined, Icons.flag),
     _Destination('Settings', Icons.tune_outlined, Icons.tune),
   ];
@@ -115,6 +117,7 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final pages = [
       const DashboardScreen(),
+      const TransactionsScreen(),
       const GoalsScreen(),
       SettingsScreen(
         palette: widget.palette,
