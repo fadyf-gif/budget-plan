@@ -25,4 +25,17 @@ void main() {
     expect(find.text('Your overview'), findsOneWidget);
     expect(find.text('A clearer view of your money.'), findsOneWidget);
   });
+
+  testWidgets('feature tabs load only when selected', (tester) async {
+    await tester.pumpWidget(const BudgetPlannerApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Accounts').last);
+    await tester.pumpAndSettle();
+    expect(find.text('All accounts'), findsOneWidget);
+
+    await tester.tap(find.text('Transactions').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No financial entries yet'), findsOneWidget);
+  });
 }
