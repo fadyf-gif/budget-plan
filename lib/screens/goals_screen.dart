@@ -18,7 +18,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
   double get _target => double.tryParse(_targetController.text) ?? 0;
   double get _saved => double.tryParse(_savedController.text) ?? 0;
   int get _months => int.tryParse(_monthsController.text) ?? 0;
-  double get _remaining => (_target - _saved).clamp(0, double.infinity);
+  double get _remaining => (_target - _saved).clamp(0, double.infinity).toDouble();
   double get _monthly => _months > 0 ? _remaining / _months : 0;
 
   @override
@@ -293,7 +293,7 @@ class _Goal {
   final double saved;
   final int months;
 
-  double get progress => (saved / target).clamp(0, 1);
+  double get progress => (saved / target).clamp(0, 1).toDouble();
   double get monthly => (target - saved) / months;
 }
 
