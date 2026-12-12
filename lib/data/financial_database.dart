@@ -248,6 +248,10 @@ class FinancialDatabase {
     );
   }
 
+  Future<void> deleteEntry(int entryId) async {
+    await database.delete('entries', where: 'id = ?', whereArgs: [entryId]);
+  }
+
   Future<int> netWorthCents() async {
     final accounts = await getAccounts();
     return accounts.fold<int>(
