@@ -131,6 +131,7 @@ class _ThemeOption extends StatelessWidget {
           Color(0xFF527D61),
           Color(0xFFC6A76B),
         ];
+        break;
       case BudgetPalette.midnight:
         swatches = const [
           Color(0xFF101C30),
@@ -138,6 +139,7 @@ class _ThemeOption extends StatelessWidget {
           Color(0xFF62C5AE),
           Color(0xFFB6DAD0),
         ];
+        break;
       case BudgetPalette.sand:
         swatches = const [
           Color(0xFFF5EDE1),
@@ -145,6 +147,7 @@ class _ThemeOption extends StatelessWidget {
           Color(0xFFB96F52),
           Color(0xFF7B8060),
         ];
+        break;
     }
 
     return Material(
