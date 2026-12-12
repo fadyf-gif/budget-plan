@@ -1,7 +1,7 @@
 name: budget_plan
 description: A cross-platform household financial planning application.
 publish_to: "none"
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -12,6 +12,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.3
   fl_chart: ^1.1.1
+  sqflite: ^2.4.2
+  sqflite_common_ffi: ^2.3.6
+  path_provider: ^2.1.5
+  path: ^1.9.1
 
 dev_dependencies:
   flutter_test:
