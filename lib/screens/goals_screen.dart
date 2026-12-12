@@ -1,346 +1,68 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import '../logic/goal_planner.dart';
 
 class GoalsScreen extends StatefulWidget {
   const GoalsScreen({super.key});
-
   @override
   State<GoalsScreen> createState() => _GoalsScreenState();
 }
+class _GoalsScreenState extends State<GoalsScreen> with SingleTickerProviderStateMixin {
+  late final TabController tabs;
+  final target=TextEditingController(), saved=TextEditingController(text:'0'), months=TextEditingController(text:'12');
+  final balance=TextEditingController(text:'0'), contribution=TextEditingController(text:'500'), rate=TextEditingController(text:'6'), years=TextEditingController(text:'20');
+  String interval='Monthly';
+  double v(TextEditingController c)=>double.tryParse(c.text.trim())??0;
+  int cents(double x)=>(x*100).round();
+  String cash(double x)=>r'$'+x.toStringAsFixed(2);
+  @override void initState(){super.initState();tabs=TabController(length:2,vsync:this);}
+  @override void dispose(){tabs.dispose();target.dispose();saved.dispose();months.dispose();balance.dispose();contribution.dispose();rate.dispose();years.dispose();super.dispose();}
 
-class _GoalsScreenState extends State<GoalsScreen> {
-  final _nameController = TextEditingController();
-  final _targetController = TextEditingController();
-  final _savedController = TextEditingController(text: '0');
-  final _monthsController = TextEditingController(text: '12');
-  String _term = 'Short-term';
-  final List<_Goal> _goals = [];
-
-  double get _target => double.tryParse(_targetController.text) ?? 0;
-  double get _saved => double.tryParse(_savedController.text) ?? 0;
-  int get _months => int.tryParse(_monthsController.text) ?? 0;
-  double get _remaining => (_target - _saved).clamp(0, double.infinity).toDouble();
-  double get _monthly => _months > 0 ? _remaining / _months : 0;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _targetController.dispose();
-    _savedController.dispose();
-    _monthsController.dispose();
-    super.dispose();
-  }
-
-  String _cad(double value) =>
-      '\$' + value.toStringAsFixed(2);
-
-  void _refresh() => setState(() {});
-
-  void _addGoal() {
-    final name = _nameController.text.trim();
-    if (name.isEmpty || _target <= 0 || _months <= 0 || _saved < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a goal name, valid amount and saving period.')),
-      );
-      return;
-    }
-    if (_saved >= _target) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Your current savings already meet this target.')),
-      );
-      return;
-    }
-    setState(() {
-      _goals.insert(0, _Goal(
-        name: name,
-        term: _term,
-        target: _target,
-        saved: _saved,
-        months: _months,
-      ));
-      _nameController.clear();
-      _targetController.clear();
-      _savedController.text = '0';
-      _monthsController.text = '12';
-    });
-    FocusScope.of(context).unfocus();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Financial goals')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1050),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-            children: [
-              Text(
-                'Give your money a purpose.',
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800, letterSpacing: -0.7,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Set a target, choose how many months you have, and calculate the monthly amount needed.',
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: colors.onSurface.withValues(alpha: 0.62),
-                ),
-              ),
-              const SizedBox(height: 22),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  side: BorderSide(color: theme.dividerColor),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Create a savings goal',
-                        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 18),
-                      TextField(
-                        controller: _nameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Goal name',
-                          hintText: 'e.g. Family trip or buying a car',
-                          prefixIcon: Icon(Icons.flag_outlined),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        value: _term,
-                        decoration: const InputDecoration(labelText: 'Goal timeframe'),
-                        items: const [
-                          DropdownMenuItem(value: 'Short-term', child: Text('Short-term (under 1 year)')),
-                          DropdownMenuItem(value: 'Medium-term', child: Text('Medium-term (1–5 years)')),
-                          DropdownMenuItem(value: 'Long-term', child: Text('Long-term (over 5 years)')),
-                        ],
-                        onChanged: (value) => setState(() => _term = value ?? 'Short-term'),
-                      ),
-                      const SizedBox(height: 14),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final wide = constraints.maxWidth > 600;
-                          final targetField = _MoneyField(
-                            controller: _targetController,
-                            label: 'Target amount (CAD)',
-                            onChanged: (_) => _refresh(),
-                          );
-                          final savedField = _MoneyField(
-                            controller: _savedController,
-                            label: 'Already saved (CAD)',
-                            onChanged: (_) => _refresh(),
-                          );
-                          if (wide) {
-                            return Row(children: [
-                              Expanded(child: targetField),
-                              const SizedBox(width: 12),
-                              Expanded(child: savedField),
-                            ]);
-                          }
-                          return Column(children: [
-                            targetField,
-                            const SizedBox(height: 12),
-                            savedField,
-                          ]);
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _monthsController,
-                        keyboardType: TextInputType.number,
-                        onChanged: (_) => _refresh(),
-                        decoration: const InputDecoration(
-                          labelText: 'How many months do you plan to save?',
-                          hintText: 'e.g. 10',
-                          prefixIcon: Icon(Icons.calendar_month_outlined),
-                          suffixText: 'months',
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: colors.primary.withValues(alpha: 0.09),
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('REQUIRED MONTHLY CONTRIBUTION',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                letterSpacing: 1, fontWeight: FontWeight.w800, color: colors.primary,
-                              )),
-                            const SizedBox(height: 7),
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 220),
-                              child: Text(
-                                _months > 0 && _target > 0 ? _cad(_monthly) : r'$0.00',
-                                key: ValueKey('$_monthly-$_months-$_target-$_saved'),
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.w900, color: colors.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              _target > 0
-                                  ? 'Remaining target: ' + _cad(_remaining)
-                                  : 'Enter your target amount to calculate your monthly savings.',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                            if (_months <= 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text('Enter a saving period greater than zero.',
-                                  style: theme.textTheme.bodySmall?.copyWith(color: colors.error)),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: _addGoal,
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add financial goal'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(children: [
-                Text('Your goals', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                const Spacer(),
-                Text(_goals.length.toString() + ' created', style: theme.textTheme.labelMedium),
-              ]),
-              const SizedBox(height: 12),
-              if (_goals.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: theme.dividerColor),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(children: [
-                    Icon(Icons.savings_outlined, size: 38, color: colors.primary),
-                    const SizedBox(height: 10),
-                    Text('Your goals will appear here',
-                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 5),
-                    Text('Create your first goal using the calculator above.',
-                      textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-                  ]),
-                )
-              else
-                ..._goals.map((goal) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _GoalCard(goal: goal, money: _cad),
-                )),
-              const SizedBox(height: 10),
-              Text(
-                'Current version: goals are held in memory only and will reset when the app closes. Persistent storage is part of the next data-layer milestone.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurface.withValues(alpha: 0.55),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MoneyField extends StatelessWidget {
-  const _MoneyField({required this.controller, required this.label, required this.onChanged});
-
-  final TextEditingController controller;
-  final String label;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    onChanged: onChanged,
-    decoration: InputDecoration(labelText: label, prefixText: r'$ '),
-  );
-}
-
-class _Goal {
-  const _Goal({
-    required this.name, required this.term, required this.target,
-    required this.saved, required this.months,
-  });
-
-  final String name;
-  final String term;
-  final double target;
-  final double saved;
-  final int months;
-
-  double get progress => (saved / target).clamp(0, 1).toDouble();
-  double get monthly => (target - saved) / months;
-}
-
-class _GoalCard extends StatelessWidget {
-  const _GoalCard({required this.goal, required this.money});
-
-  final _Goal goal;
-  final String Function(double) money;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: theme.dividerColor),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Expanded(child: Text(goal.name,
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800))),
-              Chip(label: Text(goal.term)),
-            ]),
-            const SizedBox(height: 8),
-            Text(money(goal.saved) + ' saved of ' + money(goal.target),
-              style: theme.textTheme.bodyMedium),
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: LinearProgressIndicator(value: goal.progress, minHeight: 9),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              (goal.progress * 100).toStringAsFixed(0) +
-                  '% complete · ' + money(goal.monthly) +
-                  ' per month for ' + goal.months.toString() + ' months',
-              style: theme.textTheme.bodySmall,
-            ),
+  @override Widget build(BuildContext context){
+    final t=Theme.of(context);
+    final validShort=v(target)>0&&v(saved)>=0&&v(months)>0;
+    final short=validShort?GoalPlanner.shortTerm(targetCents:cents(v(target)),currentSavingsCents:cents(v(saved)),months:v(months).round(),interval:interval):null;
+    final validLong=v(balance)>=0&&v(contribution)>=0&&v(rate)>=0&&v(years)>0;
+    final projection=validLong?GoalPlanner.compoundInvestment(startingBalanceCents:cents(v(balance)),periodicContributionCents:cents(v(contribution)),annualReturnPercent:v(rate),years:v(years).round()):null;
+    final maxYears=validLong?v(years).round():0;
+    final spots=<FlSpot>[];
+    if(validLong){for(var y=0;y<=maxYears;y++){final p=GoalPlanner.compoundInvestment(startingBalanceCents:cents(v(balance)),periodicContributionCents:cents(v(contribution)),annualReturnPercent:v(rate),years:y==0?1:y);final value=y==0?cents(v(balance)):p.futureValueCents;spots.add(FlSpot(y.toDouble(),value/100));}}
+    return Scaffold(appBar:AppBar(title:const Text('Financial goals'),bottom:TabBar(controller:tabs,tabs:const [Tab(text:'Short-term savings',icon:Icon(Icons.savings_outlined)),Tab(text:'Long-term investing',icon:Icon(Icons.trending_up))])),
+      body:TabBarView(controller:tabs,children:[
+        ListView(padding:const EdgeInsets.all(20),children:[
+          Text('Plan a savings target',style:t.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
+          const SizedBox(height:6),const Text('Set the amount, current savings, deadline and contribution interval. The required contribution is rounded up so the target is covered.'),
+          const SizedBox(height:18),
+          _field(target,'Target amount (CAD)'),_field(saved,'Already saved (CAD)'),_field(months,'Time to reach goal (months)',integer:true),
+          DropdownButtonFormField<String>(value:interval,decoration:const InputDecoration(labelText:'Contribution interval'),items:const ['Weekly','Bi-weekly','Monthly'].map((x)=>DropdownMenuItem(value:x,child:Text(x))).toList(),onChanged:(x)=>setState(()=>interval=x??interval)),
+          const SizedBox(height:18),
+          if(short!=null) _result(t,'Required contribution',cash(short.contributionCents/100)+' / '+interval.toLowerCase(), 'Remaining: '+cash(short.remainingCents/100)+' · '+short.contributionPeriods.toString()+' contributions'),
+          if(!validShort)const Text('Enter a positive target and saving period.'),
+        ]),
+        ListView(padding:const EdgeInsets.all(20),children:[
+          Text('Project investment growth',style:t.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w800)),
+          const SizedBox(height:6),const Text('A scenario calculator using compound growth and regular end-of-month contributions. Returns are assumptions, not forecasts or guarantees.'),
+          const SizedBox(height:18),
+          _field(balance,'Current invested balance (CAD)'),_field(contribution,'Monthly contribution (CAD)'),_field(rate,'Assumed annual return (%)'),_field(years,'Investment horizon (years)',integer:true),
+          const SizedBox(height:18),
+          if(projection!=null)...[
+            _result(t,'Projected future value',cash(projection.futureValueCents/100),'Total contributed: '+cash(projection.totalContributionsCents/100)+' · Estimated growth: '+cash(projection.estimatedGrowthCents/100)),
+            const SizedBox(height:16),
+            Card(elevation:0,child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('Projected portfolio value',style:t.textTheme.titleMedium),const SizedBox(height:12),
+              SizedBox(height:230,child:LineChart(LineChartData(
+                gridData:const FlGridData(show:true),borderData:FlBorderData(show:false),
+                titlesData:FlTitlesData(topTitles:const AxisTitles(sideTitles:SideTitles(showTitles:false)),rightTitles:const AxisTitles(sideTitles:SideTitles(showTitles:false)),
+                  bottomTitles:AxisTitles(sideTitles:SideTitles(showTitles:true,interval:(maxYears/5).ceilToDouble().clamp(1,double.infinity),getTitlesWidget:(x,m)=>Padding(padding:const EdgeInsets.only(top:6),child:Text('Yr '+x.toInt().toString(),style:t.textTheme.labelSmall)))),
+                  leftTitles:AxisTitles(sideTitles:SideTitles(showTitles:true,reservedSize:48,getTitlesWidget:(x,m)=>Text(x>=1000000?(x/1000000).toStringAsFixed(1)+'M':(x/1000).toStringAsFixed(0)+'k',style:t.textTheme.labelSmall)))),
+                lineBarsData:[LineChartBarData(spots:spots,isCurved:true,barWidth:3,dotData:const FlDotData(show:false),belowBarData:BarAreaData(show:true))],
+              ))),
+            ]))),
           ],
-        ),
-      ),
-    );
+          if(!validLong)const Text('Enter non-negative balances/contributions, a non-negative annual return and a positive time horizon.'),
+        ]),
+      ]));
   }
+  Widget _field(TextEditingController c,String label,{bool integer=false})=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:c,keyboardType:TextInputType.numberWithOptions(decimal:!integer),onChanged:(_)=>setState((){}),decoration:InputDecoration(labelText:label,prefixText:label.contains('CAD')?r'$ ':null)));
+  Widget _result(ThemeData t,String label,String value,String detail)=>Card(color:t.colorScheme.primaryContainer,elevation:0,child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:t.textTheme.labelLarge),Text(value,style:t.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w900,color:t.colorScheme.onPrimaryContainer)),Text(detail,style:t.textTheme.bodySmall)])));
 }
