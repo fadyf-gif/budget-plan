@@ -112,13 +112,13 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _pages = List<Widget?>.filled(6, null);
-    _pages[0] = const DashboardScreen();
+    _pages[0] = DashboardScreen(onManageHousehold: () => _selectPage(1));
   }
 
   Widget _createPage(int index) {
     switch (index) {
       case 0:
-        return const DashboardScreen();
+        return DashboardScreen(onManageHousehold: () => _selectPage(1));
       case 1:
         return const HouseholdScreen();
       case 2:
