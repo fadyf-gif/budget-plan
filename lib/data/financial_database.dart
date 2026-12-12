@@ -42,7 +42,7 @@ class FinancialDatabase {
     return value;
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize({String? databasePath}) async {
     if (_database != null) return;
 
     final DatabaseFactory factory;
@@ -53,10 +53,12 @@ class FinancialDatabase {
       factory = sqflite.databaseFactory;
     }
 
-    final directory = await getApplicationDocumentsDirectory();
-    final databasePath = path.join(directory.path, 'budget_planner.sqlite');
+    final resolvedPath = databasePath ?? path.join(
+      (await getApplicationDocumentsDirectory()).path,
+      'budget_planner.sqlite',
+    );
     _database = await factory.openDatabase(
-      databasePath,
+      resolvedPath,
       options: OpenDatabaseOptions(
         version: 1,
         onConfigure: (db) async {
