@@ -65,11 +65,11 @@ class CanadianPayrollCalculator {
 
   static double _ontarioHealthPremium(double income) {
     if (income <= 20000) return 0;
-    if (income <= 36000) return (income - 20000) * .06;
-    if (income <= 48000) return 300 + (income - 36000) * .06;
-    if (income <= 72000) return 450 + (income - 48000) * .25;
-    if (income <= 200000) return 600;
-    return 750;
+    if (income <= 36000) return ((income - 20000) * .06).clamp(0, 300);
+    if (income <= 48000) return (300 + (income - 36000) * .06).clamp(0, 450);
+    if (income <= 72000) return (450 + (income - 48000) * .25).clamp(0, 600);
+    if (income <= 200000) return (600 + (income - 72000) * .25).clamp(0, 750);
+    return (750 + (income - 200000) * .25).clamp(0, 900);
   }
 
   static CanadianPayrollEstimate calculate({
@@ -98,8 +98,8 @@ class CanadianPayrollCalculator {
     const ontarioBpa = 12989.0;
     final ontarioGrossTax = _bracketTax(taxable, _ontarioBrackets);
     var ontarioTax = (ontarioGrossTax - ontarioBpa * .0505).clamp(0.0, double.infinity);
-    final surtaxBase = (ontarioTax - 5710).clamp(0.0, double.infinity);
-    final surtaxSecond = (ontarioTax - 7307).clamp(0.0, double.infinity);
+    final surtaxBase = (ontarioTax - 5818).clamp(0.0, double.infinity);
+    final surtaxSecond = (ontarioTax - 7446).clamp(0.0, double.infinity);
     ontarioTax += surtaxBase * .20 + surtaxSecond * .16;
     ontarioTax += _ontarioHealthPremium(taxable);
 
