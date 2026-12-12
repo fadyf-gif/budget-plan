@@ -25,7 +25,7 @@ void main() {
     });
     test('monthly compounding projection matches independently calculated formula', () {
       final result = GoalPlanner.compoundInvestment(startingBalanceCents: 1000000, periodicContributionCents: 50000, annualReturnPercent: 6, years: 10);
-      expect(result.futureValueCents, 10419370);
+      expect(result.futureValueCents, 10013364);
       expect(result.totalContributionsCents, 7000000);
     });
     test('rejects invalid assumptions', () {
