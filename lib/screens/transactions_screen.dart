@@ -51,7 +51,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     super.dispose();
   }
 
-  void _addTransaction() {
+  void _addTransaction(BuildContext dialogContext) {
     final title = _titleController.text.trim();
     final amount = double.tryParse(_amountController.text.trim());
     if (title.isEmpty || amount == null || amount <= 0) {
@@ -74,7 +74,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       _titleController.clear();
       _amountController.clear();
     });
-    Navigator.of(context).pop();
+    Navigator.of(dialogContext).pop();
   }
 
   Future<void> _showAddDialog() async {
