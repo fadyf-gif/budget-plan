@@ -18,15 +18,15 @@ void main() {
     await FinancialDatabase.instance.close();
   });
 
-  testWidgets('Budget Planner opens the overview screen', (tester) async {
+  testWidgets('Financial Planner opens the overview screen', (tester) async {
     await tester.pumpWidget(const BudgetPlannerApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Your overview'), findsOneWidget);
-    expect(find.text('A clearer view of your money.'), findsOneWidget);
+    expect(find.text('Financial overview'), findsOneWidget);
+    expect(find.text('Your household at a glance'), findsOneWidget);
   });
 
-  testWidgets('settings tab is created only when selected', (tester) async {
+  testWidgets('household tab is created when selected', (tester) async {\n    await tester.pumpWidget(const BudgetPlannerApp());\n    await tester.pumpAndSettle();\n    await tester.tap(find.text('Household').last);\n    await tester.pumpAndSettle();\n    expect(find.text('Household overview'), findsOneWidget);\n    expect(find.text('Add member'), findsOneWidget);\n  });\n\n  testWidgets('settings tab is created only when selected', (tester) async {
     await tester.pumpWidget(const BudgetPlannerApp());
     await tester.pumpAndSettle();
 
