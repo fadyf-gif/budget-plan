@@ -153,14 +153,9 @@ class _AppShellState extends State<AppShell> {
                         .toList(),
                   ),
                 Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 260),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: KeyedSubtree(
-                      key: ValueKey(_selectedIndex),
-                      child: pages[_selectedIndex],
-                    ),
+                  child: IndexedStack(
+                    index: _selectedIndex,
+                    children: pages,
                   ),
                 ),
               ],
