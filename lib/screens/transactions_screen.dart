@@ -164,10 +164,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     onChanged: (value) => setSheetState(() {
                       _accountId = value;
                       if (_destinationAccountId == value) {
-                        _destinationAccountId = _accounts
+                        final alternatives = _accounts
                             .where((account) => account.id != value)
-                            .firstOrNull
-                            ?.id;
+                            .toList();
+                        _destinationAccountId =
+                            alternatives.isEmpty ? null : alternatives.first.id;
                       }
                     }),
                   ),
