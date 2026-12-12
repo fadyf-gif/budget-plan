@@ -105,6 +105,43 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+  late final List<Widget?> _pages;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = List<Widget?>.filled(5, null);
+    _pages[0] = const DashboardScreen();
+  }
+
+  Widget _createPage(int index) {
+    switch (index) {
+      case 0:
+        return const DashboardScreen();
+      case 1:
+        return const TransactionsScreen();
+      case 2:
+        return const AccountsScreen();
+      case 3:
+        return const GoalsScreen();
+      case 4:
+        return SettingsScreen(
+          palette: widget.palette,
+          themeMode: widget.themeMode,
+          onPaletteChanged: widget.onPaletteChanged,
+          onThemeModeChanged: widget.onThemeModeChanged,
+        );
+      default:
+        throw RangeError.index(index, _pages);
+    }
+  }
+
+  void _selectPage(int index) {
+    setState(() {
+      _selectedIndex = index;
+      _pages[index] ??= _createPage(index);
+    });
+  }
 
   static const _destinations = <_Destination>[
     _Destination('Overview', Icons.space_dashboard_outlined,
@@ -117,19 +154,6 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const DashboardScreen(),
-      const TransactionsScreen(),
-      const AccountsScreen(),
-      const GoalsScreen(),
-      SettingsScreen(
-        palette: widget.palette,
-        themeMode: widget.themeMode,
-        onPaletteChanged: widget.onPaletteChanged,
-        onThemeModeChanged: widget.onThemeModeChanged,
-      ),
-    ];
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final desktop = constraints.maxWidth >= 850;
@@ -141,8 +165,7 @@ class _AppShellState extends State<AppShell> {
                   NavigationRail(
                     extended: constraints.maxWidth >= 1100,
                     selectedIndex: _selectedIndex,
-                    onDestinationSelected: (value) =>
-                        setState(() => _selectedIndex = value),
+                    onDestinationSelected: _selectPage,
                     leading: Padding(
                       padding: const EdgeInsets.fromLTRB(12, 20, 12, 28),
                       child: _BrandMark(expanded: constraints.maxWidth >= 1100),
@@ -158,7 +181,10 @@ class _AppShellState extends State<AppShell> {
                 Expanded(
                   child: IndexedStack(
                     index: _selectedIndex,
-                    children: pages,
+                    children: List<Widget>.generate(
+                      _pages.length,
+                      (index) => _pages[index] ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               ],
@@ -168,8 +194,7 @@ class _AppShellState extends State<AppShell> {
               ? null
               : NavigationBar(
                   selectedIndex: _selectedIndex,
-                  onDestinationSelected: (value) =>
-                      setState(() => _selectedIndex = value),
+                  onDestinationSelected: _selectPage,
                   destinations: _destinations
                       .map((item) => NavigationDestination(
                             icon: Icon(item.icon),
