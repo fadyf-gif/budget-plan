@@ -93,7 +93,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
           if(estimate!=null)...[
             const Divider(),Text('Estimated net: '+money(estimate.netAnnualCents/100)+' annually · '+money(estimate.netMonthlyCents/100)+' monthly'),
             Text('Income tax: '+money(estimate.totalTaxCents/100)+' · CPP/CPP2: '+money((estimate.cppCents+estimate.cpp2Cents)/100)+' · EI: '+money(estimate.eiCents/100)),
-            Text('RRSP estimated tax reduction: '+money(refund)+' · TFSA tax deduction: $0 · RESP basic CESG estimate: '+money(grant)),
+            Text('RRSP estimated tax reduction: '+money(refund)+' · TFSA tax deduction: \\$0 · RESP basic CESG estimate: '+money(grant)),
             Text('RESP grant is not a tax refund. CESG estimate excludes catch-up room and income-tested additional grants.',style:t.textTheme.bodySmall),
           ],
         ])));
@@ -108,7 +108,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
       ...payments.where((p)=>p['recurring']!=true).map((p)=>paymentTile(p,n(p['amount']),t)),
       const SizedBox(height:16),
       Card(color:t.colorScheme.surfaceContainerHighest,child:const Padding(padding:EdgeInsets.all(14),child:Text('Tax model: 2026 Ontario federal/provincial brackets, basic personal credits, Ontario health premium, CPP/CPP2 and EI caps. This is a planning estimate, not a pay-stub or CRA PDOC replacement. RRSP savings are estimated from tax difference; TFSA contributions are not deductible; RESP contributions are not deductible and may qualify for CESG.'))),
-    ])))));
+    ]))));
   }
   Widget metric(String label,String value,ThemeData t)=>SizedBox(width:250,child:Card(elevation:0,child:Padding(padding:const EdgeInsets.all(15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(label,style:t.textTheme.bodySmall),Text(value,style:t.textTheme.titleLarge)]))));
   Widget paymentTile(Map<String,dynamic> p,double v,ThemeData t)=>Card(elevation:0,child:ListTile(title:Text(p['title']),subtitle:Text(p['category']+' · '+(p['recurring']==true?p['interval']:'Variable / month')),trailing:Text(money(v)+'/mo'),onLongPress:()async{setState(()=>payments.remove(p));await save();}));
