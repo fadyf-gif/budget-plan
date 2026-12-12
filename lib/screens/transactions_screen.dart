@@ -40,15 +40,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
 
   Future<void> _refresh() async {
     final database = FinancialDatabase.instance;
-    final results = await Future.wait([
-      database.getAccounts(),
-      database.getEntries(),
-    ]);
+    final accounts = await database.getAccounts();
+    final entries = await database.getEntries();
     if (!mounted) return;
-    final accounts = results[0] as List<FinancialAccount>;
     setState(() {
       _accounts = accounts;
-      _entries = results[1] as List<Map<String, Object?>>;
+      _entries = entries;
       _accountId = accounts.any((item) => item.id == _accountId)
           ? _accountId
           : (accounts.isEmpty ? null : accounts.first.id);
