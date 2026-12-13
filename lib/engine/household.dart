@@ -7,6 +7,7 @@ import '../core/iterable.dart';
 import '../core/money.dart';
 import '../data/models.dart';
 import 'investments.dart';
+import 'mortgage.dart';
 import 'payroll.dart';
 import 'registered.dart';
 import 'schedule.dart';
@@ -100,6 +101,11 @@ class HouseholdData {
     required this.budgets,
     required this.entries,
     required this.goals,
+    this.mortgages = const [],
+    this.positions = const [],
+    this.tfsaMoves = const [],
+    this.respYears = const [],
+    this.policies = const [],
   });
 
   factory HouseholdData.empty() => HouseholdData(
@@ -123,6 +129,29 @@ class HouseholdData {
   final List<Budget> budgets;
   final List<Entry> entries;
   final List<Goal> goals;
+  final List<Mortgage> mortgages;
+  final List<TaxPosition> positions;
+  final List<TfsaMove> tfsaMoves;
+  final List<RespYear> respYears;
+  final List<Policy> policies;
+
+  int? intSetting(String key) => int.tryParse(settings[key] ?? '');
+
+  TaxPosition? position(int memberId, int year) => positions
+      .where((p) => p.memberId == memberId && p.year == year)
+      .firstOrNull;
+
+  List<Member> get children => members
+      .where((m) =>
+          m.role == MemberRole.dependant &&
+          (m.birthYear != null || respYears.any((r) => r.memberId == m.id)))
+      .toList();
+
+  /// The mortgage profile whose debt is still open, if any.
+  List<(Account, Mortgage)> get openMortgages => [
+        for (final m in mortgages)
+          if (account(m.accountId) case final a? when !a.archived) (a, m),
+      ];
 
   String get name => settings['household_name'] ?? 'Your household';
   bool get onboarded => settings['onboarded'] == '1';
@@ -368,8 +397,14 @@ class HouseholdData {
         net += p.netCents!;
       }
     }
-    final fixed =
-        activeRecurring(today).fold<int>(0, (s, r) => s + r.annual);
+    var fixed = activeRecurring(today).fold<int>(0, (s, r) => s + r.annual);
+    // A mortgage described in detail counts once, unless it is already
+    // entered as a recurring payment.
+    if (!activeRecurring(today).any((r) => r.category == 'Mortgage')) {
+      for (final (a, m) in openMortgages) {
+        fixed += annualMortgagePayment(m, balanceOf(a));
+      }
+    }
     final variable = budgets.fold<int>(0, (s, b) => s + b.monthlyCents);
     final savings = openAccounts
         .where((a) => !(a.viaPayroll && a.kind == AccountKind.rrsp))

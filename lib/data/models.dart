@@ -44,7 +44,26 @@ class Member {
   int get id => row['id']! as int;
   String get name => _str(row['name']);
   MemberRole get role => MemberRole.parse(_str(row['role']));
-  int? get birthYear => _int(row['birth_year']);
+  DateTime? get birthDate => parseDate(row['birth_date'] as String?);
+  int? get birthYear => birthDate?.year ?? _int(row['birth_year']);
+
+  /// Monthly CPP at 65 in today's dollars, from My Service Canada Account.
+  int? get cppMonthlyCents => _int(row['cpp_monthly_cents']);
+  int get cppStartAge => _int(row['cpp_start_age']) ?? 65;
+  int get oasStartAge => _int(row['oas_start_age']) ?? 65;
+
+  /// Years lived in Canada after 18, counted at the OAS start.
+  int? get oasYears => _int(row['oas_years']);
+  int? get pensionAnnualCents => _int(row['pension_annual_cents']);
+
+  /// The employer matches contributions up to this share of salary.
+  int get matchPctBps => _int(row['match_pct_bps']) ?? 0;
+
+  /// Employer cents per employee cent, in basis points (10000 = 100%).
+  int get matchRateBps => _int(row['match_rate_bps']) ?? 0;
+  int? get eduStartYear => _int(row['edu_start_year']);
+  int? get eduCostCents => _int(row['edu_cost_cents']);
+  int get eduYears => _int(row['edu_years']) ?? 4;
   int? get supportedById => _int(row['supported_by_id']);
   String get province => _str(row['province'], 'ON');
   int? get retirementAge => _int(row['retirement_age']);
@@ -71,6 +90,9 @@ class Income {
   /// Take-home pay per paycheque as read from a pay stub.
   int? get netPerPayCents => _int(row['net_per_pay_cents']);
   bool get isEstimate => _bool(row['is_estimate']);
+
+  /// A cautious yearly figure for income that varies.
+  int? get lowCents => _int(row['low_cents']);
 }
 
 class Deduction {
@@ -141,6 +163,13 @@ class Account {
   DateTime? get openedOn => parseDate(row['opened_on'] as String?);
   String get allocation => _str(row['allocation']);
   bool get archived => _bool(row['archived']);
+
+  /// Interest rate on a debt.
+  int? get rateBps => _int(row['rate_bps']);
+  int? get minPaymentCents => _int(row['min_payment_cents']);
+
+  /// What the money is invested in: xeqt, balanced, fixed or cash.
+  String get holding => _str(row['holding']);
 
   int get annualContributionCents =>
       annualCents(contributionCents, contributionFrequency);
@@ -234,4 +263,99 @@ class Goal {
   int get inflationBps => _int(row['inflation_bps']) ?? 0;
   int get compoundsPerYear => _int(row['compounding']) ?? 12;
   bool get contributeAtStart => _bool(row['at_start']);
+
+  /// 1 is most important.
+  int get priority => _int(row['priority']) ?? 3;
+  bool get essential => _bool(row['essential']);
+  bool get canDelay => row['can_delay'] == null || _bool(row['can_delay']);
+  bool get partialOk => _bool(row['partial_ok']);
+}
+
+class Mortgage {
+  Mortgage(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get accountId => row['account_id']! as int;
+  int? get originalCents => _int(row['original_cents']);
+  int? get originalMonths => _int(row['original_months']);
+  int get remainingMonths => _int(row['remaining_months']) ?? 300;
+  int get rateBps => _int(row['rate_bps']) ?? 0;
+  bool get variableRate => _str(row['rate_type']) == 'variable';
+  String get frequency => _str(row['frequency'], 'monthly');
+
+  /// The lender's regular payment; calculated when not entered.
+  int? get paymentCents => _int(row['payment_cents']);
+  DateTime? get renewalDate => parseDate(row['renewal_date'] as String?);
+  int? get lumpPrivilegeBps => _int(row['lump_privilege_bps']);
+  int? get increasePrivilegeBps => _int(row['increase_privilege_bps']);
+  int get extraCents => _int(row['extra_cents']) ?? 0;
+  int get lumpCents => _int(row['lump_cents']) ?? 0;
+  int? get insuranceCents => _int(row['insurance_cents']);
+  int? get penaltyCents => _int(row['penalty_cents']);
+}
+
+/// One person's registered-account position for a tax year, as read from the
+/// Notice of Assessment and CRA My Account.
+class TaxPosition {
+  TaxPosition(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  int get year => row['year']! as int;
+
+  /// "RRSP deduction limit" for [year].
+  int? get rrspLimitCents => _int(row['rrsp_limit_cents']);
+
+  /// Contributed during [year].
+  int get rrspContributedCents => _int(row['rrsp_contributed_cents']) ?? 0;
+
+  /// Contributed in earlier years and not yet deducted.
+  int get rrspUndeductedCents => _int(row['rrsp_undeducted_cents']) ?? 0;
+
+  /// The deduction the person intends to claim for [year].
+  int? get rrspClaimCents => _int(row['rrsp_claim_cents']);
+  int? get pensionAdjustmentCents => _int(row['pension_adjustment_cents']);
+  int? get nextIncomeCents => _int(row['next_income_cents']);
+
+  /// TFSA room on January 1 of [year] according to the CRA.
+  int? get tfsaRoomCents => _int(row['tfsa_room_cents']);
+  bool get tfsaHistoryComplete => _bool(row['tfsa_history_complete']);
+}
+
+class TfsaMove {
+  TfsaMove(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  DateTime get date =>
+      parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2009);
+  bool get withdrawal => _str(row['kind']) == 'withdrawal';
+  int get amountCents => _int(row['amount_cents']) ?? 0;
+}
+
+/// One beneficiary's RESP activity in one calendar year.
+class RespYear {
+  RespYear(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  int get year => row['year']! as int;
+  int get contributionCents => _int(row['contribution_cents']) ?? 0;
+
+  /// Basic grant actually paid; null when not checked.
+  int? get basicCents => _int(row['basic_cents']);
+  int get additionalCents => _int(row['additional_cents']) ?? 0;
+  int get clbCents => _int(row['clb_cents']) ?? 0;
+}
+
+class Policy {
+  Policy(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+
+  /// life, disability (yearly benefit) or critical.
+  String get kind => _str(row['kind']);
+  int get coverageCents => _int(row['coverage_cents']) ?? 0;
+  String get label => _str(row['label']);
 }

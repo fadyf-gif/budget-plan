@@ -2,11 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 2;
+const schemaVersion = 3;
 
 const tables = [
   'members', 'incomes', 'deductions', 'accounts', 'recurring', 'budgets',
-  'entries', 'goals', 'settings', 'audit_log',
+  'entries', 'goals', 'mortgages', 'tax_positions', 'tfsa_moves', 'resp_years',
+  'policies', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -134,10 +135,107 @@ const _schema = [
   'CREATE INDEX idx_entries_destination ON entries(destination_account_id)',
 ];
 
-Future<void> createSchema(DatabaseExecutor db) async {
+/// Everything version 3 added. It only adds columns and tables, so upgrading
+/// never rewrites or removes an existing record.
+const _version3 = [
+  'ALTER TABLE members ADD COLUMN birth_date TEXT',
+  'ALTER TABLE members ADD COLUMN cpp_monthly_cents INTEGER',
+  'ALTER TABLE members ADD COLUMN cpp_start_age INTEGER',
+  'ALTER TABLE members ADD COLUMN oas_start_age INTEGER',
+  'ALTER TABLE members ADD COLUMN oas_years INTEGER',
+  'ALTER TABLE members ADD COLUMN pension_annual_cents INTEGER',
+  'ALTER TABLE members ADD COLUMN match_pct_bps INTEGER',
+  'ALTER TABLE members ADD COLUMN match_rate_bps INTEGER',
+  'ALTER TABLE members ADD COLUMN edu_start_year INTEGER',
+  'ALTER TABLE members ADD COLUMN edu_cost_cents INTEGER',
+  'ALTER TABLE members ADD COLUMN edu_years INTEGER',
+  'ALTER TABLE incomes ADD COLUMN low_cents INTEGER',
+  'ALTER TABLE accounts ADD COLUMN rate_bps INTEGER',
+  'ALTER TABLE accounts ADD COLUMN min_payment_cents INTEGER',
+  'ALTER TABLE accounts ADD COLUMN holding TEXT',
+  'ALTER TABLE goals ADD COLUMN priority INTEGER NOT NULL DEFAULT 3',
+  'ALTER TABLE goals ADD COLUMN essential INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE goals ADD COLUMN can_delay INTEGER NOT NULL DEFAULT 1',
+  'ALTER TABLE goals ADD COLUMN partial_ok INTEGER NOT NULL DEFAULT 0',
+  '''
+  CREATE TABLE mortgages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+    original_cents INTEGER,
+    original_months INTEGER,
+    remaining_months INTEGER NOT NULL CHECK(remaining_months > 0),
+    rate_bps INTEGER NOT NULL CHECK(rate_bps >= 0),
+    rate_type TEXT NOT NULL DEFAULT 'fixed',
+    frequency TEXT NOT NULL DEFAULT 'monthly',
+    payment_cents INTEGER,
+    renewal_date TEXT,
+    lump_privilege_bps INTEGER,
+    increase_privilege_bps INTEGER,
+    extra_cents INTEGER NOT NULL DEFAULT 0,
+    lump_cents INTEGER NOT NULL DEFAULT 0,
+    insurance_cents INTEGER,
+    penalty_cents INTEGER
+  )''',
+  '''
+  CREATE TABLE tax_positions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    rrsp_limit_cents INTEGER,
+    rrsp_contributed_cents INTEGER NOT NULL DEFAULT 0,
+    rrsp_undeducted_cents INTEGER NOT NULL DEFAULT 0,
+    rrsp_claim_cents INTEGER,
+    pension_adjustment_cents INTEGER,
+    next_income_cents INTEGER,
+    tfsa_room_cents INTEGER,
+    tfsa_history_complete INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(member_id, year)
+  )''',
+  '''
+  CREATE TABLE tfsa_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    occurred_on TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('contribution','withdrawal')),
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0)
+  )''',
+  '''
+  CREATE TABLE resp_years (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    contribution_cents INTEGER NOT NULL DEFAULT 0 CHECK(contribution_cents >= 0),
+    basic_cents INTEGER,
+    additional_cents INTEGER NOT NULL DEFAULT 0,
+    clb_cents INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(member_id, year)
+  )''',
+  '''
+  CREATE TABLE policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('life','disability','critical')),
+    coverage_cents INTEGER NOT NULL CHECK(coverage_cents >= 0),
+    label TEXT
+  )''',
+];
+
+Future<void> upgradeToVersion3(DatabaseExecutor db) async {
+  for (final statement in _version3) {
+    await db.execute(statement);
+  }
+}
+
+/// The second release's schema. Kept separate so its upgrade can be tested.
+Future<void> createSchemaVersion2(DatabaseExecutor db) async {
   for (final statement in _schema) {
     await db.execute(statement);
   }
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion2(db);
+  await upgradeToVersion3(db);
 }
 
 const _v1Kinds = {
@@ -221,7 +319,7 @@ Future<void> migrateFromV1(DatabaseExecutor db) async {
   }
 }
 
-/// Keeps an untouched copy of a first-release database before it is upgraded.
+/// Keeps an untouched copy of an older database before it is upgraded.
 /// The schema version is stored big-endian at byte 60 of the SQLite header.
 Future<void> backUpBeforeUpgrade(String databasePath) async {
   final file = File(databasePath);
