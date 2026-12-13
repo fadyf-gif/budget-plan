@@ -6,7 +6,6 @@ import 'dart:math' as math;
 
 import '../core/money.dart';
 import '../data/models.dart';
-import 'mortgage.dart';
 import 'planning.dart';
 import 'portfolio.dart';
 import 'retirement.dart';
@@ -377,9 +376,3 @@ GoalVerdict _verdict(Planning p, Goal g, int required, int available,
   );
 }
 
-/// Extra payments per month that fit within the recorded privileges.
-int allowedExtraMonthly(Mortgage m, int balanceCents) {
-  final original = m.originalCents;
-  if (m.lumpPrivilegeBps == null || original == null) return 0;
-  return mulDivRound(original, m.lumpPrivilegeBps!, 10000) ~/ 12;
-}

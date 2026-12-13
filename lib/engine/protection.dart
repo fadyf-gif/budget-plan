@@ -51,7 +51,8 @@ List<ProtectionNeed> protectionNeeds(Planning p) {
   }
   final dependants =
       p.data.members.where((m) => m.role == MemberRole.dependant).length;
-  final years = dependants == 0 ? 0 : math.max(5, 18 - math.min(youngest, 18));
+  final int years =
+      dependants == 0 ? 0 : math.max(5, 18 - math.min(youngest, 18));
   var education = 0;
   for (final c in p.children) {
     final yearly = c.member.eduCostCents;
