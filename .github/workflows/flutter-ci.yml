@@ -63,6 +63,7 @@ jobs:
           echo "ANDROID_KEYSTORE_BASE64=$(base64 -w0 "$RUNNER_TEMP/throwaway.p12")" >> "$GITHUB_ENV"
           echo "ANDROID_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
           echo "::warning::No signing key secret. This APK is signed with a temporary key, so a later build cannot update it in place."
+      - name: Generate the Android runner
         run: |
           flutter create --platforms=android --org ca.fadyf --project-name budget_plan .
           rm -f test/widget_test.dart
