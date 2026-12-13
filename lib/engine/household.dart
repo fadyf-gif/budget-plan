@@ -1,0 +1,519 @@
+/// Every household figure shown in the app is derived here from source
+/// records.
+library;
+
+import '../core/dates.dart';
+import '../core/iterable.dart';
+import '../core/money.dart';
+import '../data/models.dart';
+import 'investments.dart';
+import 'payroll.dart';
+import 'registered.dart';
+import 'schedule.dart';
+import 'tax_tables.dart';
+
+/// Return assumed when the household has not chosen one. Always labelled.
+const defaultReturnBps = 500;
+const defaultRetirementAge = 65;
+
+enum PaySource { estimated, confirmed, missing }
+
+class MemberPay {
+  const MemberPay({
+    required this.member,
+    required this.source,
+    required this.grossCents,
+    required this.netCents,
+    required this.payFrequency,
+    required this.payrollRrspCents,
+    required this.personalRrspCents,
+    required this.fhsaCents,
+    required this.rrspSavingsCents,
+    required this.fhsaSavingsCents,
+    required this.notes,
+    this.estimate,
+    this.input,
+  });
+
+  final Member member;
+  final PaySource source;
+  final int grossCents;
+
+  /// Annual take-home pay; null when it cannot be worked out.
+  final int? netCents;
+  final Frequency payFrequency;
+  final int payrollRrspCents;
+  final int personalRrspCents;
+  final int fhsaCents;
+
+  /// Estimated tax saved by all RRSP contributions.
+  final int rrspSavingsCents;
+  final int fhsaSavingsCents;
+  final List<String> notes;
+  final PayResult? estimate;
+  final PayInput? input;
+
+  int? get perPayCents => netCents == null
+      ? null
+      : mulDivRound(netCents!, 1,
+          payFrequency.perYear == 0 ? 26 : payFrequency.perYear);
+}
+
+class CashFlow {
+  const CashFlow({
+    required this.grossMonthlyCents,
+    required this.netMonthlyCents,
+    required this.recurringCents,
+    required this.variableCents,
+    required this.savingsCents,
+    required this.payrollSavingsCents,
+    required this.incomeComplete,
+  });
+
+  final int grossMonthlyCents;
+  final int netMonthlyCents;
+  final int recurringCents;
+  final int variableCents;
+
+  /// Planned contributions paid from take-home pay.
+  final int savingsCents;
+
+  /// Contributions already taken off the paycheque.
+  final int payrollSavingsCents;
+
+  /// False when at least one earner's take-home pay is unknown.
+  final bool incomeComplete;
+
+  int get expensesCents => recurringCents + variableCents;
+  int get surplusCents => netMonthlyCents - expensesCents;
+  int get unallocatedCents => surplusCents - savingsCents;
+}
+
+class HouseholdData {
+  HouseholdData({
+    required this.settings,
+    required this.members,
+    required this.incomes,
+    required this.deductions,
+    required this.accounts,
+    required this.recurring,
+    required this.budgets,
+    required this.entries,
+    required this.goals,
+  });
+
+  factory HouseholdData.empty() => HouseholdData(
+        settings: const {},
+        members: const [],
+        incomes: const [],
+        deductions: const [],
+        accounts: const [],
+        recurring: const [],
+        budgets: const [],
+        entries: const [],
+        goals: const [],
+      );
+
+  final Map<String, String> settings;
+  final List<Member> members;
+  final List<Income> incomes;
+  final List<Deduction> deductions;
+  final List<Account> accounts;
+  final List<Recurring> recurring;
+  final List<Budget> budgets;
+  final List<Entry> entries;
+  final List<Goal> goals;
+
+  String get name => settings['household_name'] ?? 'Your household';
+  bool get onboarded => settings['onboarded'] == '1';
+
+  Member? member(int? id) => members.where((m) => m.id == id).firstOrNull;
+  Account? account(int? id) => accounts.where((a) => a.id == id).firstOrNull;
+
+  List<Member> get earners => members
+      .where((m) =>
+          m.role == MemberRole.earner || incomes.any((i) => i.memberId == m.id))
+      .toList();
+
+  List<Account> get openAccounts =>
+      accounts.where((a) => !a.archived).toList();
+
+  /// Balance at the end of [on], or the latest balance when omitted. For debts
+  /// this is the amount owed.
+  int balanceOf(Account account, {DateTime? on}) {
+    var balance = account.openingCents;
+    final sign = account.kind.isLiability ? -1 : 1;
+    for (final e in entries) {
+      if (on != null && e.date.isAfter(on)) continue;
+      if (e.accountId == account.id) {
+        switch (e.type) {
+          case 'income':
+            balance += sign * e.amountCents;
+          case 'adjustment':
+            balance += e.amountCents;
+          default:
+            balance -= sign * e.amountCents;
+        }
+      }
+      if (e.type == 'transfer' && e.destinationId == account.id) {
+        balance += sign * e.amountCents;
+      }
+    }
+    return balance;
+  }
+
+  int assetsCents({DateTime? on}) => _total(false, on);
+  int liabilitiesCents({DateTime? on}) => _total(true, on);
+  int netWorthCents({DateTime? on}) =>
+      assetsCents(on: on) - liabilitiesCents(on: on);
+
+  int _total(bool liability, DateTime? on) {
+    var total = 0;
+    for (final a in openAccounts) {
+      if (a.kind.isLiability != liability) continue;
+      if (on != null && a.asOf.isAfter(on)) continue;
+      total += balanceOf(a, on: on);
+    }
+    return total;
+  }
+
+  int get registeredCents => openAccounts
+      .where((a) => a.kind.isRegistered)
+      .fold(0, (s, a) => s + balanceOf(a));
+
+  /// Month-end net worth for up to [months] months, starting with the first
+  /// month that has data.
+  List<(DateTime, int)> netWorthHistory(DateTime today, {int months = 12}) {
+    if (openAccounts.isEmpty) return const [];
+    var first = openAccounts.first.asOf;
+    for (final a in openAccounts) {
+      if (a.asOf.isBefore(first)) first = a.asOf;
+    }
+    final result = <(DateTime, int)>[];
+    for (var i = months - 1; i >= 0; i--) {
+      final month = addMonths(monthStart(today), -i);
+      final end = i == 0 ? today : monthEnd(month);
+      if (end.isBefore(first)) continue;
+      result.add((month, netWorthCents(on: end)));
+    }
+    return result;
+  }
+
+  MemberPay payFor(Member member, int year) {
+    final own = incomes.where((i) => i.memberId == member.id).toList();
+    final notes = <String>[];
+    var employment = 0;
+    var other = 0;
+    var selfEmployed = false;
+    for (final i in own) {
+      final base = i.hourly
+          ? mulDivRound(i.amountCents, i.hoursX100 * 52, 100)
+          : i.amountCents;
+      if (i.employment == 'employee') {
+        employment += base + i.bonusCents;
+        other += i.otherTaxableCents;
+      } else {
+        other += base + i.bonusCents + i.otherTaxableCents;
+        if (i.employment == 'self_employed') selfEmployed = true;
+      }
+    }
+
+    var payrollRrsp = 0;
+    var personalRrsp = 0;
+    var fhsa = 0;
+    int? rrspRoom;
+    int? fhsaRoom;
+    for (final a in openAccounts.where((a) => a.ownerId == member.id)) {
+      if (a.kind == AccountKind.rrsp) {
+        if (a.viaPayroll) {
+          payrollRrsp += a.annualContributionCents;
+        } else {
+          personalRrsp += a.annualContributionCents;
+        }
+        // Room belongs to the person, so take the figure once.
+        rrspRoom ??= a.roomCents;
+      } else if (a.kind == AccountKind.fhsa) {
+        fhsa += a.annualContributionCents;
+        fhsaRoom ??= a.roomCents;
+      }
+    }
+
+    var pretax = 0;
+    var aftertax = 0;
+    for (final d in deductions.where((d) => d.memberId == member.id)) {
+      final yearly = annualCents(d.amountCents, d.frequency);
+      if (d.pretax) {
+        pretax += yearly;
+      } else {
+        aftertax += yearly;
+      }
+    }
+
+    final gross = employment + other;
+    final frequency =
+        own.isEmpty ? Frequency.biweekly : own.first.payFrequency;
+    final input = PayInput(
+      employmentCents: employment,
+      otherTaxableCents: other,
+      payrollRrspCents: payrollRrsp,
+      pretaxDeductionsCents: pretax,
+      aftertaxDeductionsCents: aftertax,
+    );
+
+    final confirmed =
+        own.isNotEmpty && own.every((i) => i.netPerPayCents != null);
+    final supported = member.province == PayrollEngine.supportedProvince;
+    PayResult? estimate;
+    if (supported && !selfEmployed && gross > 0) {
+      estimate = PayrollEngine.calculate(input, year: year);
+    }
+
+    PaySource source;
+    int? net;
+    if (confirmed) {
+      source = PaySource.confirmed;
+      net = own.fold<int>(
+          0,
+          (s, i) =>
+              s + annualCents(i.netPerPayCents!, i.payFrequency));
+    } else if (estimate != null) {
+      source = PaySource.estimated;
+      net = estimate.netCents;
+    } else {
+      source = PaySource.missing;
+      if (own.isEmpty) {
+        notes.add('Add an income for ${member.name}.');
+      } else if (selfEmployed) {
+        notes.add(
+            'Self-employment tax is not estimated. Enter the take-home amount.');
+      } else if (!supported) {
+        notes.add(
+            'Tax is estimated for Ontario only. Enter take-home pay from a pay stub.');
+      } else {
+        notes.add('Enter a salary or wage for ${member.name}.');
+      }
+    }
+
+    var rrspDeductible = payrollRrsp + personalRrsp;
+    if (rrspRoom != null && rrspDeductible > rrspRoom) {
+      notes.add(
+          'Planned RRSP contributions exceed the available room by ${formatMoney(rrspDeductible - rrspRoom)}.');
+      rrspDeductible = rrspRoom;
+    }
+    final limit = TaxTable.forYear(year).rrspLimit;
+    if (rrspRoom == null && rrspDeductible > limit) {
+      notes.add(
+          'RRSP contributions are above the ${formatMoney(limit, showCents: false)} dollar limit for $year. Check your room.');
+    }
+    var fhsaDeductible = fhsa;
+    final fhsaCap = fhsaRoom ?? fhsaAnnualLimit;
+    if (fhsaDeductible > fhsaCap) {
+      notes.add(
+          'Planned FHSA contributions exceed ${formatMoney(fhsaCap)} of room.');
+      fhsaDeductible = fhsaCap;
+    }
+
+    var rrspSavings = 0;
+    var fhsaSavings = 0;
+    if (estimate != null) {
+      final noRrsp = PayInput(
+        employmentCents: employment,
+        otherTaxableCents: other,
+        pretaxDeductionsCents: pretax,
+        aftertaxDeductionsCents: aftertax,
+      );
+      rrspSavings =
+          PayrollEngine.taxSavingsCents(noRrsp, rrspDeductible, year: year);
+      final both = PayrollEngine.taxSavingsCents(
+          noRrsp, rrspDeductible + fhsaDeductible,
+          year: year);
+      fhsaSavings = both - rrspSavings;
+    }
+
+    return MemberPay(
+      member: member,
+      source: source,
+      grossCents: gross,
+      netCents: net,
+      payFrequency: frequency,
+      payrollRrspCents: payrollRrsp,
+      personalRrspCents: personalRrsp,
+      fhsaCents: fhsa,
+      rrspSavingsCents: rrspSavings,
+      fhsaSavingsCents: fhsaSavings,
+      notes: notes,
+      estimate: estimate,
+      input: input,
+    );
+  }
+
+  List<MemberPay> pay(int year) =>
+      earners.map((m) => payFor(m, year)).toList();
+
+  Iterable<Recurring> activeRecurring(DateTime day) =>
+      recurring.where((r) => r.activeOn(day));
+
+  CashFlow cashFlow(DateTime today) {
+    final pays = pay(today.year);
+    var gross = 0;
+    var net = 0;
+    var payroll = 0;
+    var complete = pays.isNotEmpty;
+    for (final p in pays) {
+      gross += p.grossCents;
+      payroll += p.payrollRrspCents;
+      if (p.netCents == null) {
+        complete = false;
+      } else {
+        net += p.netCents!;
+      }
+    }
+    final fixed =
+        activeRecurring(today).fold<int>(0, (s, r) => s + r.annual);
+    final variable = budgets.fold<int>(0, (s, b) => s + b.monthlyCents);
+    final savings = openAccounts
+        .where((a) => !(a.viaPayroll && a.kind == AccountKind.rrsp))
+        .fold<int>(0, (s, a) => s + a.annualContributionCents);
+    return CashFlow(
+      grossMonthlyCents: monthlyFromAnnual(gross),
+      netMonthlyCents: monthlyFromAnnual(net),
+      recurringCents: monthlyFromAnnual(fixed),
+      variableCents: variable,
+      savingsCents: monthlyFromAnnual(savings),
+      payrollSavingsCents: monthlyFromAnnual(payroll),
+      incomeComplete: complete,
+    );
+  }
+
+  /// Planned monthly spending by category (recurring plus estimates).
+  Map<String, int> plannedByCategory(DateTime today) {
+    final annual = <String, int>{};
+    for (final r in activeRecurring(today)) {
+      annual[r.category] = (annual[r.category] ?? 0) + r.annual;
+    }
+    final result = {
+      for (final e in annual.entries) e.key: monthlyFromAnnual(e.value),
+    };
+    for (final b in budgets) {
+      result[b.category] = (result[b.category] ?? 0) + b.monthlyCents;
+    }
+    return result;
+  }
+
+  /// Spending actually recorded in the month containing [month].
+  Map<String, int> actualByCategory(DateTime month) {
+    final result = <String, int>{};
+    for (final e in entries) {
+      if (e.type != 'expense' ||
+          e.date.year != month.year ||
+          e.date.month != month.month) {
+        continue;
+      }
+      result[e.category] = (result[e.category] ?? 0) + e.amountCents;
+    }
+    return result;
+  }
+
+  /// Recurring payments due in the next [days] days.
+  List<(DateTime, Recurring)> upcoming(DateTime today, {int days = 30}) {
+    final to = today.add(Duration(days: days));
+    final result = <(DateTime, Recurring)>[
+      for (final r in recurring)
+        for (final d in r.datesBetween(today, to)) (d, r),
+    ];
+    result.sort((a, b) => a.$1.compareTo(b.$1));
+    return result;
+  }
+
+  GrantEstimate grantFor(Account account, int year) {
+    final beneficiary = member(account.beneficiaryId);
+    // The grant limit is per child, across all of the child's RESPs.
+    final siblings = openAccounts
+        .where((a) =>
+            a.kind == AccountKind.resp &&
+            account.beneficiaryId != null &&
+            a.beneficiaryId == account.beneficiaryId)
+        .toList();
+    final total = siblings.isEmpty
+        ? account.annualContributionCents
+        : siblings.fold<int>(0, (s, a) => s + a.annualContributionCents);
+    final whole = basicCesg(
+      annualContributionCents: total,
+      year: year,
+      beneficiaryBirthYear: beneficiary?.birthYear,
+      grantReceivedCents: account.grantReceivedCents,
+    );
+    if (whole.cents == null || siblings.length < 2 || total == 0) return whole;
+    return GrantEstimate(
+      mulDivRound(whole.cents!, account.annualContributionCents, total),
+      '${whole.note} Shared between this child\'s RESPs by contribution.',
+      yearsRemaining: whole.yearsRemaining,
+    );
+  }
+
+  /// Years to project an account and why that horizon was chosen.
+  (int, String) horizonFor(Account account, int year) {
+    final owner = member(account.kind == AccountKind.resp
+        ? account.beneficiaryId
+        : account.ownerId);
+    final born = owner?.birthYear;
+    if (account.kind == AccountKind.rrsp && born != null) {
+      final age = owner!.retirementAge ?? defaultRetirementAge;
+      final years = born + age - year;
+      if (years >= 1) return (years, 'to age $age');
+    }
+    if (account.kind == AccountKind.resp && born != null) {
+      final years = born + 18 - year;
+      if (years >= 1) return (years, 'to age 18');
+    }
+    return (10, 'over an assumed 10 years');
+  }
+
+  Projection projectAccount(Account account, DateTime today) {
+    final (years, _) = horizonFor(account, today.year);
+    final grant = account.kind == AccountKind.resp
+        ? grantFor(account, today.year)
+        : null;
+    final balance = balanceOf(account);
+    final perYear = account.contributionFrequency.perYear;
+    return project(
+      startCents: balance < 0 ? 0 : balance,
+      contributionCents: account.contributionCents,
+      contributionsPerYear: perYear == 0 ? 12 : perYear,
+      returnBps: account.returnBps ?? defaultReturnBps,
+      feeBps: account.feeBps,
+      years: years > 100 ? 100 : years,
+      extraAnnualCents: grant?.cents ?? 0,
+      extraYears: grant?.yearsRemaining ?? 0,
+    );
+  }
+
+  Projection projectGoal(Goal goal, {int? returnBps}) {
+    final perYear = goal.frequency.perYear;
+    return project(
+      startCents: goal.savedCents,
+      contributionCents: goal.plannedCents ?? 0,
+      contributionsPerYear: perYear == 0 ? 12 : perYear,
+      returnBps: returnBps ?? goal.returnBps ?? defaultReturnBps,
+      feeBps: goal.feeBps,
+      inflationBps: goal.inflationBps,
+      compoundsPerYear: goal.compoundsPerYear,
+      contributeAtStart: goal.contributeAtStart,
+      years: goal.years.clamp(1, 100),
+    );
+  }
+
+  SavingsPlan? planFor(Goal goal, DateTime today) {
+    final date = goal.targetDate;
+    if (goal.longTerm || date == null || goal.targetCents <= 0) return null;
+    return savingsPlan(
+      targetCents: goal.targetCents,
+      savedCents: goal.savedCents,
+      today: today,
+      targetDate: date,
+      frequency: goal.frequency,
+      plannedCents: goal.plannedCents,
+      interestBps: goal.interestBps,
+    );
+  }
+}

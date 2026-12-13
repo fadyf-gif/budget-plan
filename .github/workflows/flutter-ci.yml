@@ -2,106 +2,23 @@ name: Flutter CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "redesign/**"]
   pull_request:
     branches: [main]
+
+env:
+  FLUTTER_VERSION: "3.50.3"
 
 jobs:
   analyze-and-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run tests
-        run: flutter test
-
-  build-android:
-    needs: analyze-and-test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Generate Android runner
-        run: flutter create --platforms=android .
-
-      - name: Generate dollar sign launcher icon
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y imagemagick
-          convert assets/branding/dollar_mark.svg -resize 1024x1024 assets/branding/dollar_mark.png
-          sed -i 's/android:label="[^"]*"/android:label="Financial Planner"/' android/app/src/main/AndroidManifest.xml
-          flutter pub get
-          dart run flutter_launcher_icons
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release APK
-        run: flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: budget-planner-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-
-  build-windows:
-    needs: analyze-and-test
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install unzip for Flutter setup
-        run: choco install unzip -y --no-progress
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Generate Windows runner
-        run: flutter create --platforms=windows .
-
-      - name: Set app name and dollar sign icon
-        shell: pwsh
-        run: |
-          choco install imagemagick -y --no-progress
-          magick assets/branding/dollar_mark.svg -resize 256x256 assets/branding/dollar_mark.png
-          magick assets/branding/dollar_mark.png windows/runner/resources/app_icon.ico
-          (Get-Content windows/runner/main.cpp) -replace 'budget_plan', 'Financial Planner' | Set-Content windows/runner/main.cpp
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release Windows app
-        run: flutter build windows --release
-
-      - name: Upload Windows build
-        uses: actions/upload-artifact@v4
-        with:
-          name: budget-planner-windows
-          path: build/windows/x64/runner/Release/
-          if-no-files-found: error
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test

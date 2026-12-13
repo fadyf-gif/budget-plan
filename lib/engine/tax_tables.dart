@@ -1,0 +1,170 @@
+/// Versioned Canadian payroll parameters. Amounts are cents, rates are parts
+/// per million. Every figure comes from the Canada Revenue Agency documents
+/// listed in [TaxTable.sources]; see docs/TAX_SOURCES.md.
+library;
+
+class Bracket {
+  const Bracket(this.upToCents, this.ratePpm);
+
+  /// Upper bound of the bracket; null means no upper bound.
+  final int? upToCents;
+  final int ratePpm;
+}
+
+class TaxTable {
+  const TaxTable({
+    required this.year,
+    required this.federal,
+    required this.federalBpaMax,
+    required this.federalBpaMin,
+    required this.federalBpaPhaseStart,
+    required this.federalBpaPhaseEnd,
+    required this.employmentAmount,
+    required this.ontario,
+    required this.ontarioBpa,
+    required this.surtaxFirst,
+    required this.surtaxSecond,
+    required this.ontarioReduction,
+    required this.ympe,
+    required this.cppExemption,
+    required this.cppRatePpm,
+    required this.cppBaseRatePpm,
+    required this.cppMax,
+    required this.yampe,
+    required this.cpp2RatePpm,
+    required this.cpp2Max,
+    required this.eiMaxEarnings,
+    required this.eiRatePpm,
+    required this.eiMax,
+    required this.tfsaLimit,
+    required this.rrspLimit,
+    required this.sources,
+  });
+
+  final int year;
+  final List<Bracket> federal;
+  final int federalBpaMax;
+  final int federalBpaMin;
+  final int federalBpaPhaseStart;
+  final int federalBpaPhaseEnd;
+  final int employmentAmount;
+  final List<Bracket> ontario;
+  final int ontarioBpa;
+  final int surtaxFirst;
+  final int surtaxSecond;
+  final int ontarioReduction;
+  final int ympe;
+  final int cppExemption;
+  final int cppRatePpm;
+  final int cppBaseRatePpm;
+  final int cppMax;
+  final int yampe;
+  final int cpp2RatePpm;
+  final int cpp2Max;
+  final int eiMaxEarnings;
+  final int eiRatePpm;
+  final int eiMax;
+  final int tfsaLimit;
+  final int rrspLimit;
+  final List<String> sources;
+
+  static const _t4127 =
+      'https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4127-payroll-deductions-formulas/t4127-jan/t4127-jan-payroll-deductions-formulas-computer-programs.html';
+  static const _t4032on =
+      'https://www.canada.ca/en/revenue-agency/services/forms-publications/payroll/t4032-payroll-deductions-tables/t4032on-jan/t4032on-january-general-information.html';
+  static const _limits =
+      'https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/whats-new.html';
+
+  static const y2026 = TaxTable(
+    year: 2026,
+    federal: [
+      Bracket(5852300, 140000),
+      Bracket(11704500, 205000),
+      Bracket(18144000, 260000),
+      Bracket(25848200, 290000),
+      Bracket(null, 330000),
+    ],
+    federalBpaMax: 1645200,
+    federalBpaMin: 1482900,
+    federalBpaPhaseStart: 18144000,
+    federalBpaPhaseEnd: 25848200,
+    employmentAmount: 150100,
+    ontario: [
+      Bracket(5389100, 50500),
+      Bracket(10778500, 91500),
+      Bracket(15000000, 111600),
+      Bracket(22000000, 121600),
+      Bracket(null, 131600),
+    ],
+    ontarioBpa: 1298900,
+    surtaxFirst: 581800,
+    surtaxSecond: 744600,
+    ontarioReduction: 30000,
+    ympe: 7460000,
+    cppExemption: 350000,
+    cppRatePpm: 59500,
+    cppBaseRatePpm: 49500,
+    cppMax: 423045,
+    yampe: 8500000,
+    cpp2RatePpm: 40000,
+    cpp2Max: 41600,
+    eiMaxEarnings: 6890000,
+    eiRatePpm: 16300,
+    eiMax: 112307,
+    tfsaLimit: 700000,
+    rrspLimit: 3381000,
+    sources: [_t4032on, _limits],
+  );
+
+  static const y2027 = TaxTable(
+    year: 2027,
+    federal: [
+      Bracket(6004400, 140000),
+      Bracket(12008800, 205000),
+      Bracket(18615700, 260000),
+      Bracket(26520300, 290000),
+      Bracket(null, 330000),
+    ],
+    federalBpaMax: 1687900,
+    federalBpaMin: 1521400,
+    federalBpaPhaseStart: 18615700,
+    federalBpaPhaseEnd: 26520300,
+    employmentAmount: 154000,
+    ontario: [
+      Bracket(5502300, 50500),
+      Bracket(11004900, 91500),
+      Bracket(15000000, 111600),
+      Bracket(22000000, 121600),
+      Bracket(null, 131600),
+    ],
+    ontarioBpa: 1326100,
+    surtaxFirst: 594000,
+    surtaxSecond: 760300,
+    ontarioReduction: 30600,
+    ympe: 7670000,
+    cppExemption: 350000,
+    cppRatePpm: 57500,
+    cppBaseRatePpm: 47500,
+    cppMax: 420900,
+    yampe: 8740000,
+    cpp2RatePpm: 40000,
+    cpp2Max: 42800,
+    eiMaxEarnings: 7080000,
+    eiRatePpm: 16400,
+    eiMax: 116112,
+    tfsaLimit: 750000,
+    rrspLimit: 3539000,
+    sources: [_t4127, _limits],
+  );
+
+  static const all = [y2026, y2027];
+
+  /// The table for [year], or the nearest year that is available.
+  static TaxTable forYear(int year) {
+    if (year <= all.first.year) return all.first;
+    for (final table in all) {
+      if (table.year == year) return table;
+    }
+    return all.last;
+  }
+}
