@@ -1,0 +1,731 @@
+/// The add, edit and delete behaviour for every kind of record. Screens and
+/// setup share these, so a question is worded and validated in one place.
+library;
+
+import 'package:flutter/material.dart';
+
+import '../core/dates.dart';
+import '../core/iterable.dart';
+import '../core/money.dart';
+import '../data/models.dart';
+import '../engine/household.dart';
+import '../engine/schedule.dart';
+import 'forms.dart';
+import 'scope.dart';
+import 'widgets.dart';
+
+final _payFrequencies = [
+  for (final f in [
+    Frequency.weekly,
+    Frequency.biweekly,
+    Frequency.semimonthly,
+    Frequency.monthly,
+  ])
+    (f.name, f.label),
+];
+
+final _allFrequencies = [
+  for (final f in Frequency.values) (f.name, f.label),
+];
+
+const provinces = [
+  ('ON', 'Ontario'), ('AB', 'Alberta'), ('BC', 'British Columbia'),
+  ('MB', 'Manitoba'), ('NB', 'New Brunswick'),
+  ('NL', 'Newfoundland and Labrador'), ('NS', 'Nova Scotia'),
+  ('NT', 'Northwest Territories'), ('NU', 'Nunavut'),
+  ('PE', 'Prince Edward Island'), ('QC', 'Quebec'), ('SK', 'Saskatchewan'),
+  ('YT', 'Yukon'),
+];
+
+/// Saves and reports failures instead of losing them silently.
+Future<bool> trySave(
+    BuildContext context, Future<void> Function() action) async {
+  try {
+    await action();
+    return true;
+  } catch (e) {
+    if (context.mounted) toast(context, 'That could not be saved: $e');
+    return false;
+  }
+}
+
+Future<int?> _edit(
+  BuildContext context, {
+  required String table,
+  required String title,
+  required List<Field> fields,
+  required Row? existing,
+  Row defaults = const {},
+  Row Function(Row values)? prepare,
+  String? Function(Row values)? validate,
+  String? intro,
+}) async {
+  final store = AppScope.store(context);
+  final values = await showRecordForm(context,
+      title: title,
+      fields: fields,
+      initial: existing ?? defaults,
+      validate: validate,
+      intro: intro);
+  if (values == null) return null;
+  int? id;
+  // Save even if the opening widget has gone, so typed answers are not lost.
+  // ignore: use_build_context_synchronously
+  await trySave(context, () async {
+    id = await store.save(table, {
+      if (existing != null) 'id': existing['id'],
+      ...(prepare?.call(values) ?? values),
+    });
+  });
+  return id;
+}
+
+Future<void> deleteRecord(
+    BuildContext context, String table, int id, String what,
+    {String consequence = ''}) async {
+  final store = AppScope.store(context);
+  final ok = await confirm(context,
+      title: 'Delete $what?',
+      message:
+          'This cannot be undone. ${consequence.isEmpty ? '' : consequence}'
+              .trim());
+  if (ok && context.mounted) {
+    await trySave(context, () => store.delete(table, id));
+  }
+}
+
+Future<void> showHistory(
+    BuildContext context, String? table, int? id, String title) async {
+  final rows =
+      await AppScope.store(context).history(table: table, rowId: id);
+  if (!context.mounted) return;
+  String line(Row r) {
+    final at = r['at'].toString().replaceFirst('T', ' ');
+    final when = at.length > 16 ? at.substring(0, 16) : at;
+    final what = table == null ? ' · ${r['table_name']}' : '';
+    return '$when · ${r['action']}$what';
+  }
+
+  String detail(Row r) {
+    final before = r['before_json'] as String?;
+    final after = r['after_json'] as String?;
+    if (before != null && after != null) {
+      return 'Before: $before\nAfter: $after';
+    }
+    return after ?? before ?? '';
+  }
+
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 520,
+        child: rows.isEmpty
+            ? const Text('No changes have been recorded yet.')
+            : ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final r in rows)
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(line(r)),
+                      children: [SelectableText(detail(r))],
+                    ),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close')),
+      ],
+    ),
+  );
+}
+
+Future<int?> editMember(BuildContext context,
+    {Member? member, MemberRole role = MemberRole.earner}) {
+  final data = AppScope.store(context).data;
+  final others = [
+    for (final m in data.members)
+      if (m.id != member?.id) (m.id as Object, m.name),
+  ];
+  return _edit(
+    context,
+    table: 'members',
+    title: member == null ? 'Add a household member' : 'Edit ${member.name}',
+    existing: member?.row,
+    defaults: {'role': role.name, 'province': 'ON'},
+    fields: [
+      const Field('name', 'Name', FieldType.text,
+          required: true,
+          why: 'Used to show whose income and accounts are whose.',
+          example: 'Alex'),
+      Field('role', 'Role', FieldType.choice,
+          required: true,
+          why: 'Income earners get pay estimates.',
+          options: [for (final r in MemberRole.values) (r.name, r.label)]),
+      const Field('birth_year', 'Birth year', FieldType.whole,
+          why:
+              'Needed to check RESP grant age limits and years to retirement. Leave blank if you prefer.',
+          example: '1988',
+          min: 1900,
+          max: 2100),
+      if (others.isNotEmpty)
+        Field('supported_by_id', 'Financially supported by', FieldType.choice,
+            why: 'For dependants who rely on another member.',
+            options: others,
+            visible: (v) => v['role'] != 'earner'),
+      Field('province', 'Province', FieldType.choice,
+          required: true,
+          empty: 'ON',
+          why:
+              'Where they work. Tax is estimated for Ontario only; elsewhere you enter take-home pay.',
+          options: provinces,
+          visible: (v) => v['role'] == 'earner'),
+      Field('retirement_age', 'Planned retirement age', FieldType.whole,
+          why: 'Sets how far RRSP projections run. 65 is assumed if blank.',
+          example: '65',
+          min: 30,
+          max: 90,
+          visible: (v) => v['role'] == 'earner'),
+    ],
+  );
+}
+
+Future<int?> editIncome(BuildContext context, Member member,
+    {Income? income}) {
+  bool hourly(Row v) => v['basis'] == 'hourly';
+  return _edit(
+    context,
+    table: 'incomes',
+    title: income == null ? 'Add income for ${member.name}' : 'Edit income',
+    existing: income?.row,
+    defaults: {
+      'label': 'Employment',
+      'employment': 'employee',
+      'basis': 'salary',
+      'frequency': 'biweekly',
+      'is_estimate': 1,
+    },
+    prepare: (v) => {...v, 'member_id': member.id},
+    fields: [
+      const Field('label', 'Name of this income', FieldType.text,
+          required: true, example: 'Hospital pharmacy'),
+      const Field('employment', 'Employment type', FieldType.choice,
+          required: true,
+          why: 'Decides whether CPP and EI apply.',
+          options: [
+            ('employee', 'Employee'),
+            ('self_employed', 'Self-employed'),
+            ('pension', 'Pension'),
+            ('other', 'Other taxable income'),
+          ]),
+      const Field('basis', 'Paid by', FieldType.choice,
+          required: true,
+          options: [('salary', 'Annual salary'), ('hourly', 'Hourly wage')]),
+      const Field('amount_cents', 'Gross salary or hourly wage', FieldType.money,
+          required: true,
+          empty: 0,
+          why:
+              'Before tax. Yearly amount for a salary, or the rate for one hour.',
+          example: '80000 or 32.50'),
+      Field('hours_x100', 'Hours per week', FieldType.decimal,
+          required: true,
+          why: 'Turns the hourly wage into a yearly figure (52 weeks).',
+          example: '37.5',
+          min: 100,
+          max: 16800,
+          visible: hourly),
+      Field('frequency', 'How often they are paid', FieldType.choice,
+          required: true,
+          why: 'Used for the per-paycheque figure.',
+          options: _payFrequencies),
+      const Field('bonus_cents', 'Bonuses and commissions a year',
+          FieldType.money,
+          empty: 0, why: 'Leave blank if none.'),
+      const Field('other_taxable_cents', 'Other taxable income a year',
+          FieldType.money,
+          empty: 0, why: 'Interest or rent, for example. No CPP or EI applies.'),
+      const Field('net_per_pay_cents', 'Take-home pay per paycheque (optional)',
+          FieldType.money,
+          why:
+              'From a pay stub. When every income has this, it replaces the estimate.'),
+      const Field('is_estimate', 'The gross amount is approximate',
+          FieldType.toggle,
+          empty: 0),
+    ],
+  );
+}
+
+Future<int?> editDeduction(BuildContext context, Member member,
+        {Deduction? deduction}) =>
+    _edit(
+      context,
+      table: 'deductions',
+      title: deduction == null ? 'Add a payroll deduction' : 'Edit deduction',
+      existing: deduction?.row,
+      defaults: {'kind': 'aftertax', 'frequency': 'biweekly'},
+      prepare: (v) => {...v, 'member_id': member.id},
+      intro:
+          'RRSP contributions are not entered here. Add the RRSP account and mark it as taken from pay.',
+      fields: const [
+        Field('label', 'Name', FieldType.text,
+            required: true, example: 'Pension plan, union dues, health plan'),
+        Field('kind', 'Tax treatment', FieldType.choice,
+            required: true,
+            why:
+                'Before-tax deductions (pension, union dues) lower taxable income. After-tax ones only lower take-home pay.',
+            options: [('pretax', 'Before tax'), ('aftertax', 'After tax')]),
+        Field('amount_cents', 'Amount', FieldType.money,
+            required: true, empty: 0),
+        Field('frequency', 'How often', FieldType.choice,
+            required: true,
+            options: [
+              ('weekly', 'Weekly'),
+              ('biweekly', 'Every two weeks'),
+              ('semimonthly', 'Twice a month'),
+              ('monthly', 'Monthly'),
+              ('annual', 'Once a year'),
+            ]),
+      ],
+    );
+
+Future<int?> editAccount(BuildContext context,
+    {Account? account, AccountKind kind = AccountKind.chequing, int? ownerId}) {
+  final store = AppScope.store(context);
+  final data = store.data;
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  AccountKind of(Row v) => AccountKind.parse(v['kind']?.toString() ?? '');
+  bool invest(Row v) => of(v).isInvestment;
+
+  final initial = account == null
+      ? <String, Object?>{
+          'kind': kind.name,
+          'owner_id': ownerId,
+          'as_of': isoDate(store.today),
+          'contribution_frequency': 'monthly',
+        }
+      : <String, Object?>{
+          ...account.row,
+          'balance_now': data.balanceOf(account),
+        };
+
+  return _edit(
+    context,
+    table: 'accounts',
+    title: account == null ? 'Add an account or debt' : 'Edit ${account.name}',
+    existing: account == null ? null : initial,
+    defaults: initial,
+    prepare: (v) {
+      final values = Map<String, Object?>.of(v);
+      // The balance box edits today's balance by shifting the opening figure,
+      // unless that would change nothing.
+      if (account != null) {
+        final wanted = values.remove('balance_now') as int? ?? 0;
+        values['opening_cents'] =
+            account.openingCents + wanted - data.balanceOf(account);
+        values['as_of'] = account.row['as_of'];
+      } else {
+        values['as_of'] = isoDate(store.today);
+      }
+      return values;
+    },
+    fields: [
+      Field('kind', 'Type', FieldType.choice,
+          required: true,
+          options: [for (final k in AccountKind.values) (k.name, k.label)]),
+      const Field('name', 'Name', FieldType.text,
+          required: true, example: 'Joint chequing'),
+      if (account == null)
+        Field('opening_cents', 'Current balance (or amount owed)',
+            FieldType.money,
+            required: true,
+            empty: 0,
+            allowNegative: true,
+            why: 'The starting point for net worth.')
+      else
+        const Field('balance_now', 'Current balance (or amount owed)',
+            FieldType.money,
+            required: true,
+            empty: 0,
+            allowNegative: true,
+            why:
+                'Correct a mistake here. To record a change over time, use Update balance.'),
+      Field('owner_id', 'Owner', FieldType.choice,
+          options: people, why: 'Whose account this is.'),
+      Field('beneficiary_id', 'Beneficiary', FieldType.choice,
+          options: people,
+          why: 'The child the RESP is for. Grants depend on their age.',
+          visible: (v) => of(v) == AccountKind.resp),
+      Field('contribution_cents', 'Regular contribution', FieldType.money,
+          empty: 0,
+          why: 'Leave blank if you are not adding money regularly.',
+          visible: (v) => !of(v).isLiability && of(v) != AccountKind.property && of(v) != AccountKind.vehicle),
+      Field('contribution_frequency', 'How often', FieldType.choice,
+          required: true,
+          empty: 'monthly',
+          options: _allFrequencies.where((f) => f.$1 != 'custom').toList(),
+          visible: (v) => (v['contribution_cents'] as int? ?? 0) > 0),
+      Field('via_payroll', 'Taken from the paycheque', FieldType.toggle,
+          empty: 0,
+          why:
+              'Group plans taken from pay lower take-home pay and tax at source.',
+          visible: (v) => of(v) == AccountKind.rrsp),
+      Field('room_cents', 'Available contribution room', FieldType.money,
+          why:
+              'From your CRA account. Leave blank if unknown; room is never assumed.',
+          visible: (v) => of(v).isRegistered && of(v) != AccountKind.resp),
+      Field('grant_received_cents', 'Education grants received so far',
+          FieldType.money,
+          why: 'Used to apply the \$7,200 lifetime limit.',
+          visible: (v) => of(v) == AccountKind.resp),
+      Field('return_bps', 'Assumed yearly return', FieldType.decimal,
+          suffix: '%',
+          why: 'For projections only. 5% is used and labelled if blank.',
+          allowNegative: true,
+          min: -5000,
+          max: 5000,
+          visible: invest),
+      Field('fee_bps', 'Yearly fees', FieldType.decimal,
+          suffix: '%',
+          empty: 0,
+          example: '0.25',
+          max: 1000,
+          visible: invest),
+      Field('allocation', 'Investment mix (optional)', FieldType.text,
+          example: '60% stocks, 40% bonds', visible: invest),
+      Field('opened_on', 'Date opened (optional)', FieldType.date,
+          visible: (v) => of(v).isRegistered),
+    ],
+  );
+}
+
+Future<void> updateBalance(BuildContext context, Account account) async {
+  final store = AppScope.store(context);
+  final values = await showRecordForm(
+    context,
+    title: 'Update ${account.name}',
+    initial: {'balance': store.data.balanceOf(account)},
+    fields: const [
+      Field('balance', 'Balance today (or amount owed)', FieldType.money,
+          required: true,
+          allowNegative: true,
+          why: 'The difference is recorded with today\'s date.'),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  await trySave(
+      context, () => store.setBalance(account, values['balance']! as int));
+}
+
+Future<void> deleteAccount(BuildContext context, Account account) {
+  final data = AppScope.store(context).data;
+  final count = data.entries
+      .where((e) => e.accountId == account.id || e.destinationId == account.id)
+      .length;
+  return deleteRecord(context, 'accounts', account.id, account.name,
+      consequence: count == 0
+          ? ''
+          : 'Its $count transactions are deleted too, which changes other balances they moved money to or from. Archiving keeps them.');
+}
+
+Future<int?> editRecurring(BuildContext context,
+    {Recurring? payment, String? category, String? name}) {
+  final store = AppScope.store(context);
+  final accounts = [
+    for (final a in store.data.openAccounts) (a.id as Object, a.name),
+  ];
+  return _edit(
+    context,
+    table: 'recurring',
+    title: payment == null ? 'Add a recurring payment' : 'Edit ${payment.name}',
+    existing: payment?.row,
+    defaults: {
+      'category': category ?? recurringCategories.first,
+      'name': name ?? category,
+      'frequency': 'monthly',
+      'every_unit': 'months',
+    },
+    validate: (v) {
+      final start = v['start_date'] as String?;
+      final end = v['end_date'] as String?;
+      if (start != null && end != null && end.compareTo(start) < 0) {
+        return 'The end date is before the start date.';
+      }
+      return null;
+    },
+    fields: [
+      const Field('name', 'Name', FieldType.text,
+          required: true, example: 'Hydro'),
+      Field('category', 'Category', FieldType.choice,
+          required: true,
+          options: [
+            for (final c in [...recurringCategories, ...variableCategories])
+              (c, c),
+          ]),
+      const Field('amount_cents', 'Amount each time', FieldType.money,
+          required: true,
+          empty: 0,
+          why:
+              'For card payments, include only what is not already counted as spending.'),
+      Field('frequency', 'How often', FieldType.choice,
+          required: true, options: _allFrequencies),
+      Field('every_n', 'Repeats every', FieldType.whole,
+          required: true,
+          min: 1,
+          max: 1000,
+          visible: (v) => v['frequency'] == 'custom'),
+      Field('every_unit', 'Unit', FieldType.choice,
+          required: true,
+          options: [for (final u in IntervalUnit.values) (u.name, u.label)],
+          visible: (v) => v['frequency'] == 'custom'),
+      const Field('payment_date', 'Next or usual payment date', FieldType.date,
+          why: 'Shows what is coming due.'),
+      const Field('start_date', 'Start date (optional)', FieldType.date),
+      const Field('end_date', 'End date (optional)', FieldType.date,
+          why: 'For loans and contracts that finish.'),
+      if (accounts.isNotEmpty)
+        Field('account_id', 'Paid from', FieldType.choice, options: accounts),
+      const Field('variable', 'The amount changes from bill to bill',
+          FieldType.toggle,
+          empty: 0),
+    ],
+  );
+}
+
+Future<void> editBudget(BuildContext context, String category) async {
+  final store = AppScope.store(context);
+  final current =
+      store.data.budgets.where((b) => b.category == category).firstOrNull;
+  final values = await showRecordForm(
+    context,
+    title: category,
+    initial: {
+      'monthly_cents': current?.monthlyCents,
+      'is_estimate': current == null || current.isEstimate ? 1 : 0,
+    },
+    fields: [
+      Field('monthly_cents', 'About how much a month?', FieldType.money,
+          required: true,
+          why:
+              'Your household\'s typical spending on ${category.toLowerCase()}. No need to record each purchase. The buttons are quick picks, not averages.',
+          suggestions: category == 'Groceries'
+              ? const [60000, 100000, 140000]
+              : const [5000, 15000, 30000]),
+      const Field('is_estimate', 'This is an estimate', FieldType.toggle,
+          empty: 0),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  await trySave(
+      context,
+      () => store.setBudget(category, values['monthly_cents']! as int,
+          isEstimate: values['is_estimate'] == 1));
+}
+
+Future<void> editEntry(BuildContext context, {Entry? entry}) async {
+  final store = AppScope.store(context);
+  if (store.data.accounts.isEmpty) {
+    toast(context, 'Add an account first, then record transactions.');
+    return;
+  }
+  final accounts = [
+    for (final a in store.data.accounts) (a.id as Object, a.name),
+  ];
+  final adjustment = entry?.type == 'adjustment';
+  final categories = <String>{
+    ...variableCategories,
+    ...recurringCategories,
+    ...incomeCategories,
+    if (entry != null) entry.category,
+  };
+  await _edit(
+    context,
+    table: 'entries',
+    title: entry == null ? 'Record a transaction' : 'Edit transaction',
+    existing: entry?.row,
+    defaults: {
+      'entry_type': 'expense',
+      'account_id': accounts.first.$1,
+      'category': variableCategories.first,
+      'occurred_on': isoDate(store.today),
+    },
+    validate: (v) {
+      final amount = v['amount_cents']! as int;
+      if (amount == 0 || (!adjustment && amount < 0)) {
+        return 'Enter an amount above zero.';
+      }
+      if (v['entry_type'] == 'transfer' &&
+          (v['destination_account_id'] == null ||
+              v['destination_account_id'] == v['account_id'])) {
+        return 'Choose a different account to transfer to.';
+      }
+      return null;
+    },
+    prepare: (v) => {
+      ...v,
+      'description': v['description'] ?? v['category'] ?? 'Transaction',
+      'category': v['entry_type'] == 'transfer' ? 'Transfer' : v['category'],
+    },
+    fields: [
+      Field('entry_type', 'Type', FieldType.choice, required: true, options: [
+        if (adjustment) ('adjustment', 'Balance correction'),
+        ('expense', 'Spending'),
+        ('income', 'Money in'),
+        ('transfer', 'Transfer or debt payment'),
+      ]),
+      Field('amount_cents', 'Amount', FieldType.money,
+          required: true, empty: 0, allowNegative: adjustment),
+      Field('account_id', 'Account', FieldType.choice,
+          required: true, options: accounts),
+      Field('destination_account_id', 'To account', FieldType.choice,
+          options: accounts, visible: (v) => v['entry_type'] == 'transfer'),
+      Field('category', 'Category', FieldType.choice,
+          required: true,
+          empty: 'Balance update',
+          options: [
+            for (final c in {...categories, if (adjustment) 'Balance update'})
+              (c, c),
+          ],
+          visible: (v) => v['entry_type'] != 'transfer'),
+      const Field('occurred_on', 'Date', FieldType.date, required: true),
+      const Field('description', 'Description (optional)', FieldType.text),
+      const Field('notes', 'Notes (optional)', FieldType.text),
+    ],
+  );
+}
+
+Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
+  final store = AppScope.store(context);
+  final isLong = goal?.longTerm ?? long;
+  return _edit(
+    context,
+    table: 'goals',
+    title: goal == null
+        ? (isLong ? 'New investment goal' : 'New savings goal')
+        : 'Edit ${goal.name}',
+    existing: goal?.row,
+    defaults: isLong
+        ? {
+            'category': 'Retirement',
+            'frequency': 'monthly',
+            'years': 20,
+            'compounding': 12,
+          }
+        : {
+            'category': 'Emergency fund',
+            'frequency': 'monthly',
+            'target_date': isoDate(addMonths(store.today, 12)),
+          },
+    prepare: (v) => {...v, 'kind': isLong ? 'long' : 'short'},
+    validate: (v) {
+      if (isLong) return null;
+      if ((v['target_cents'] as int? ?? 0) <= 0) {
+        return 'The target must be above zero.';
+      }
+      return null;
+    },
+    fields: [
+      const Field('name', 'What are you saving for?', FieldType.text,
+          required: true, example: 'Summer vacation'),
+      Field('category', 'Kind of goal', FieldType.choice,
+          required: true,
+          options: [
+            for (final c in isLong
+                ? ['Retirement', "Children's education", 'Long-term wealth']
+                : ['Emergency fund', 'Vacation', 'Car', 'Home renovation', 'Large purchase', 'Other'])
+              (c, c),
+          ]),
+      if (!isLong) ...[
+        const Field('target_cents', 'Target amount', FieldType.money,
+            required: true, empty: 0),
+        const Field('saved_cents', 'Already saved', FieldType.money, empty: 0),
+        const Field('target_date', 'Wanted by', FieldType.date, required: true),
+      ] else ...[
+        const Field('saved_cents', 'Invested so far', FieldType.money,
+            empty: 0),
+        const Field('years', 'Years until you need it', FieldType.whole,
+            required: true, min: 1, max: 100),
+      ],
+      Field('frequency', 'How often can you contribute?', FieldType.choice,
+          required: true,
+          options: [
+            ('weekly', 'Weekly'),
+            ('biweekly', 'Every two weeks'),
+            ('monthly', 'Monthly'),
+            if (isLong) ('annual', 'Once a year'),
+          ]),
+      Field('planned_cents', 'Amount you plan to put in each time',
+          FieldType.money,
+          why: isLong
+              ? 'Drives the projection.'
+              : 'Optional. Gives an expected completion date.'),
+      if (!isLong)
+        const Field('interest_bps', 'Interest rate (optional)',
+            FieldType.decimal,
+            suffix: '%',
+            empty: 0,
+            why: 'No interest is assumed unless you enter a rate.',
+            max: 2000)
+      else ...[
+        const Field('return_bps', 'Assumed yearly return', FieldType.decimal,
+            suffix: '%',
+            why: '5% is used and labelled if blank. Returns are not guaranteed.',
+            allowNegative: true,
+            min: -5000,
+            max: 5000),
+        const Field('fee_bps', 'Yearly fees', FieldType.decimal,
+            suffix: '%', empty: 0, max: 1000),
+        const Field('inflation_bps', 'Inflation', FieldType.decimal,
+            suffix: '%',
+            empty: 0,
+            example: '2',
+            why: 'Optional. Shows the result in today\'s money.',
+            max: 2000),
+        const Field('compounding', 'Compounding', FieldType.choice,
+            required: true,
+            empty: 12,
+            options: [(1, 'Yearly'), (2, 'Twice a year'), (4, 'Quarterly'), (12, 'Monthly'), (365, 'Daily')]),
+        const Field('at_start', 'Contribute at the start of each period',
+            FieldType.toggle,
+            empty: 0),
+      ],
+    ],
+  );
+}
+
+/// Short explanation of one person's take-home figure.
+List<Widget> payExplanation(BuildContext context, MemberPay pay) {
+  final e = pay.estimate;
+  if (e == null) return [const Text('No tax estimate for this income.')];
+  final input = e.input;
+  return [
+    Fact('Gross pay a year', exactMoney(e.grossCents), strong: true),
+    Fact('Federal income tax', '- ${exactMoney(e.federalTaxCents)}'),
+    Fact('Ontario income tax', '- ${exactMoney(e.ontarioTaxCents)}'),
+    if (e.surtaxCents > 0 || e.healthPremiumCents > 0)
+      Text(
+          '  includes surtax ${exactMoney(e.surtaxCents)} and health premium ${exactMoney(e.healthPremiumCents)}',
+          style: context.text.bodySmall),
+    Fact('CPP', '- ${exactMoney(e.cppCents)}'),
+    if (e.cpp2Cents > 0) Fact('CPP2', '- ${exactMoney(e.cpp2Cents)}'),
+    Fact('EI', '- ${exactMoney(e.eiCents)}'),
+    if (input.payrollRrspCents > 0)
+      Fact('RRSP from pay', '- ${exactMoney(input.payrollRrspCents)}'),
+    if (input.pretaxDeductionsCents > 0)
+      Fact('Before-tax deductions',
+          '- ${exactMoney(input.pretaxDeductionsCents)}'),
+    if (input.aftertaxDeductionsCents > 0)
+      Fact('After-tax deductions',
+          '- ${exactMoney(input.aftertaxDeductionsCents)}'),
+    Fact('Estimated take-home a year', exactMoney(e.netCents), strong: true),
+    const SizedBox(height: 6),
+    Text(
+      'Uses ${e.year} CRA figures for an Ontario resident with one employer all year and basic personal amounts only. Taxable income used: ${money(e.taxableCents)}. Your pay stub will differ with other credits or benefits.',
+      style: context.text.bodySmall,
+    ),
+  ];
+}
+
