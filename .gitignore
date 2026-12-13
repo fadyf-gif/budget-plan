@@ -28,5 +28,5 @@ coverage/
 .DS_Store
 Thumbs.db
 test/shots/
-android/
-windows/
+/android/
+/windows/
