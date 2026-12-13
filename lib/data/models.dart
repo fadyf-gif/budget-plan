@@ -4,7 +4,7 @@ library;
 import '../core/dates.dart';
 import '../engine/schedule.dart';
 
-typedef Row = Map<String, Object?>;
+typedef DbRow = Map<String, Object?>;
 
 int? _int(Object? v) => v is int ? v : null;
 String _str(Object? v, [String fallback = '']) => v is String ? v : fallback;
@@ -40,7 +40,7 @@ enum MemberRole {
 
 class Member {
   Member(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   String get name => _str(row['name']);
   MemberRole get role => MemberRole.parse(_str(row['role']));
@@ -52,7 +52,7 @@ class Member {
 
 class Income {
   Income(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   int get memberId => row['member_id']! as int;
   String get label => _str(row['label']);
@@ -75,7 +75,7 @@ class Income {
 
 class Deduction {
   Deduction(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   int get memberId => row['member_id']! as int;
   String get label => _str(row['label']);
@@ -119,7 +119,7 @@ enum AccountKind {
 
 class Account {
   Account(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   String get name => _str(row['name']);
   AccountKind get kind => AccountKind.parse(_str(row['kind']));
@@ -148,7 +148,7 @@ class Account {
 
 class Recurring {
   Recurring(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   String get name => _str(row['name']);
   String get category => _str(row['category'], 'Other recurring');
@@ -190,7 +190,7 @@ class Recurring {
 
 class Budget {
   Budget(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   String get category => _str(row['category']);
   int get monthlyCents => _int(row['monthly_cents']) ?? 0;
@@ -199,7 +199,7 @@ class Budget {
 
 class Entry {
   Entry(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   int get accountId => row['account_id']! as int;
   int? get destinationId => _int(row['destination_account_id']);
@@ -215,7 +215,7 @@ class Entry {
 
 class Goal {
   Goal(this.row);
-  final Row row;
+  final DbRow row;
   int get id => row['id']! as int;
   String get name => _str(row['name']);
   bool get longTerm => _str(row['kind']) == 'long';

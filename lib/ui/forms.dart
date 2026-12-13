@@ -36,7 +36,7 @@ class Field {
   final String? example;
   final bool required;
   final List<(Object, String)> options;
-  final bool Function(Row values)? visible;
+  final bool Function(DbRow values)? visible;
   final String? suffix;
 
   /// Stored when the answer is blank or the question does not apply.
@@ -50,15 +50,15 @@ class Field {
 }
 
 /// Shows a form and returns the new values, or null when cancelled.
-Future<Row?> showRecordForm(
+Future<DbRow?> showRecordForm(
   BuildContext context, {
   required String title,
   required List<Field> fields,
-  Row initial = const {},
+  DbRow initial = const {},
   String? intro,
-  String? Function(Row values)? validate,
+  String? Function(DbRow values)? validate,
 }) =>
-    showDialog<Row>(
+    showDialog<DbRow>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _RecordForm(title, fields, initial, intro, validate),
@@ -70,9 +70,9 @@ class _RecordForm extends StatefulWidget {
 
   final String title;
   final List<Field> fields;
-  final Row initial;
+  final DbRow initial;
   final String? intro;
-  final String? Function(Row values)? validate;
+  final String? Function(DbRow values)? validate;
 
   @override
   State<_RecordForm> createState() => _RecordFormState();
@@ -129,9 +129,9 @@ class _RecordFormState extends State<_RecordForm> {
     };
   }
 
-  Row get _current => {for (final f in widget.fields) f.key: _parsed(f)};
+  DbRow get _current => {for (final f in widget.fields) f.key: _parsed(f)};
 
-  bool _shows(Field f, Row values) => f.visible == null || f.visible!(values);
+  bool _shows(Field f, DbRow values) => f.visible == null || f.visible!(values);
 
   void _submit() {
     final values = _current;

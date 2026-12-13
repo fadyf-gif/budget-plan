@@ -48,7 +48,7 @@ class Store extends ChangeNotifier {
   Future<void> close() => _db.close();
 
   Future<void> reload() async {
-    Future<List<Row>> all(String table, [String order = 'id']) =>
+    Future<List<DbRow>> all(String table, [String order = 'id']) =>
         _db.query(table, orderBy: order);
     final settings = {
       for (final r in await _db.query('settings'))
@@ -70,13 +70,13 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Row?> _find(DatabaseExecutor db, String table, int id) async {
+  Future<DbRow?> _find(DatabaseExecutor db, String table, int id) async {
     final rows = await db.query(table, where: 'id = ?', whereArgs: [id]);
     return rows.isEmpty ? null : Map<String, Object?>.of(rows.first);
   }
 
   Future<void> _log(DatabaseExecutor db, String table, int id, String action,
-      Row? before, Row? after) async {
+      DbRow? before, DbRow? after) async {
     await db.insert('audit_log', {
       'at': clock().toIso8601String(),
       'table_name': table,
@@ -87,7 +87,7 @@ class Store extends ChangeNotifier {
     });
   }
 
-  Future<int> _write(DatabaseExecutor db, String table, Row values) async {
+  Future<int> _write(DatabaseExecutor db, String table, DbRow values) async {
     final id = values['id'] as int?;
     final body = Map<String, Object?>.of(values)..remove('id');
     if (id == null) {
@@ -106,7 +106,7 @@ class Store extends ChangeNotifier {
   }
 
   /// Inserts when [values] has no id, otherwise updates that record.
-  Future<int> save(String table, Row values) async {
+  Future<int> save(String table, DbRow values) async {
     final id = await _db.transaction((tx) => _write(tx, table, values));
     await reload();
     return id;
@@ -178,7 +178,7 @@ class Store extends ChangeNotifier {
     await reload();
   }
 
-  Future<List<Row>> history({String? table, int? rowId, int limit = 200}) =>
+  Future<List<DbRow>> history({String? table, int? rowId, int limit = 200}) =>
       _db.query(
         'audit_log',
         where: table == null ? null : 'table_name = ? AND row_id = ?',
@@ -190,7 +190,7 @@ class Store extends ChangeNotifier {
   static const _backupFormat = 'financial-planner-backup';
 
   Future<String> exportBackup() async {
-    final dump = <String, List<Row>>{
+    final dump = <String, List<DbRow>>{
       for (final table in tables) table: await _db.query(table),
     };
     return const JsonEncoder.withIndent('  ').convert({

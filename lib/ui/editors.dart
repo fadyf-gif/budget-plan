@@ -54,10 +54,10 @@ Future<int?> _edit(
   required String table,
   required String title,
   required List<Field> fields,
-  required Row? existing,
-  Row defaults = const {},
-  Row Function(Row values)? prepare,
-  String? Function(Row values)? validate,
+  required DbRow? existing,
+  DbRow defaults = const {},
+  DbRow Function(DbRow values)? prepare,
+  String? Function(DbRow values)? validate,
   String? intro,
 }) async {
   final store = AppScope.store(context);
@@ -99,14 +99,14 @@ Future<void> showHistory(
   final rows =
       await AppScope.store(context).history(table: table, rowId: id);
   if (!context.mounted) return;
-  String line(Row r) {
+  String line(DbRow r) {
     final at = r['at'].toString().replaceFirst('T', ' ');
     final when = at.length > 16 ? at.substring(0, 16) : at;
     final what = table == null ? ' · ${r['table_name']}' : '';
     return '$when · ${r['action']}$what';
   }
 
-  String detail(Row r) {
+  String detail(DbRow r) {
     final before = r['before_json'] as String?;
     final after = r['after_json'] as String?;
     if (before != null && after != null) {
@@ -196,7 +196,7 @@ Future<int?> editMember(BuildContext context,
 
 Future<int?> editIncome(BuildContext context, Member member,
     {Income? income}) {
-  bool hourly(Row v) => v['basis'] == 'hourly';
+  bool hourly(DbRow v) => v['basis'] == 'hourly';
   return _edit(
     context,
     table: 'incomes',
@@ -297,8 +297,8 @@ Future<int?> editAccount(BuildContext context,
   final store = AppScope.store(context);
   final data = store.data;
   final people = [for (final m in data.members) (m.id as Object, m.name)];
-  AccountKind of(Row v) => AccountKind.parse(v['kind']?.toString() ?? '');
-  bool invest(Row v) => of(v).isInvestment;
+  AccountKind of(DbRow v) => AccountKind.parse(v['kind']?.toString() ?? '');
+  bool invest(DbRow v) => of(v).isInvestment;
 
   final initial = account == null
       ? <String, Object?>{

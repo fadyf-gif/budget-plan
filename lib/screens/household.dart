@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../data/models.dart';
 import '../engine/household.dart';
-import '../engine/schedule.dart';
 import '../ui/editors.dart';
 import '../ui/forms.dart';
 import '../ui/scope.dart';
