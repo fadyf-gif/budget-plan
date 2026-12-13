@@ -1,93 +1,46 @@
-# Budget Planner
+# Financial Planner
 
-A cross-platform household financial management application built with Flutter for Windows and Android.
+A household financial planner for Android tablets and Windows, built with
+Flutter. Data stays on the device: no accounts, no bank connections, no cloud.
 
-## Product decisions
+- [What is implemented, test results and limitations](docs/REPORT.md)
+- [Tax sources and assumptions](docs/TAX_SOURCES.md)
 
-- One household, multiple financial accounts.
-- CAD as the initial household currency.
-- Manual income, expense and transfer entry.
-- Assets and liabilities tracked separately.
-- Household net worth calculated from account balances.
-- Three selectable themes and light/dark/system appearance.
-- Financial goals with a monthly savings calculator.
+## Get a build
 
-## Implemented
+Open the latest **Flutter CI** run under *Actions* and download:
 
-- Responsive Flutter navigation for phone and desktop layouts.
-- Sage, Midnight and Sand theme palettes.
-- Local SQLite database initialized on first launch.
-- Household record seeded automatically.
-- Account creation for chequing, savings, cash, investments, credit cards, lines of credit, loans and mortgage.
-- Opening balances stored as integer cents.
-- Account balances derived from opening balances and financial entries.
-- Asset, liability and estimated net-worth totals.
-- Manual income and expense entry against a selected account.
-- Transfers between accounts stored as a single transfer entry, not income or expense.
-- Transaction history and deletion.
-- Account archiving is blocked when the account has financial history.
+- `financial-planner-android-apk`: copy the APK to the tablet and open it.
+- `financial-planner-windows`: unzip and run `budget_plan.exe`. Keep the folder together.
 
-## Important accounting rules
+The Windows build is not code-signed, so SmartScreen may warn the first time.
 
-- All monetary values are stored as integer cents to avoid floating-point currency errors.
-- Asset balances increase with income and incoming transfers; they decrease with expenses and outgoing transfers.
-- Liability balances represent amounts owed. Purchases increase liabilities; payments transferred to a liability account reduce them.
-- Transfers between accounts are excluded from income and expense totals.
-- A credit-card payment must not be counted as a second expense.
-- Net worth equals assets minus liabilities.
+## Android signing
 
-## Not implemented yet
+So that later versions can update the installed app, add two repository secrets
+(*Settings → Secrets and variables → Actions*):
 
-- Persistent financial goals and budgets.
-- Dashboard charts driven by real data.
-- Recurring transactions, scheduled bills and reminders.
-- Editing existing accounts and transactions.
-- Household member profiles and shared-device access controls.
-- Backup, restore, export and data encryption.
-- Cloud synchronization or bank connections.
-- Native Android/Windows release artifacts.
+- `ANDROID_KEYSTORE_BASE64`: a PKCS12 keystore with the key alias `planner`, base64 encoded
+- `ANDROID_KEYSTORE_PASSWORD`: its password (store and key)
 
-Do not treat this project as production-ready financial software yet. It is an early implementation and needs automated accounting tests, platform builds, backup controls and further validation before relying on it for financial records.
+Without them each build is signed with a temporary key. Never commit the keystore.
 
-## Development
+## Develop
 
-Install Flutter and configure the Android and Windows toolchains:
+The `android/` and `windows/` folders are generated, not committed:
 
-- https://docs.flutter.dev/get-started/install
-- https://docs.flutter.dev/platform-integration/windows/building
-- https://docs.flutter.dev/platform-integration/android/setup
-
-Generate platform runner folders and fetch dependencies:
-
-\`\`\`bash
-flutter create --platforms=android,windows .
+```sh
+flutter create --platforms=android --org ca.fadyf --project-name budget_plan .
+python3 tool/prepare_platforms.py android   # or: windows
 flutter pub get
-\`\`\`
+flutter analyze
+flutter test
+flutter test integration_test -d <device>    # erases the app's data on that device
+```
 
-Run on Windows:
-
-\`\`\`bash
-flutter run -d windows
-\`\`\`
-
-Build Android:
-
-\`\`\`bash
-flutter build apk --release
-\`\`\`
-
-Build Windows:
-
-\`\`\`bash
-flutter build windows --release
-\`\`\`
-
-## Architecture
-
-- \`lib/main.dart\`: app startup and database initialization.
-- \`lib/app.dart\`: application root, theme and navigation.
-- \`lib/app_theme.dart\`: theme palettes.
-- \`lib/data/financial_database.dart\`: SQLite schema, account and entry operations, and balance calculations.
-- \`lib/screens/\`: feature screens.
-- \`assets/branding/\`: application identity assets.
-- \`.github/workflows/flutter-ci.yml\`: automated dependency, analysis and widget-test checks.
+| Folder | Contents |
+|---|---|
+| `lib/engine` | Tax, schedules, projections, household figures, insights |
+| `lib/data` | SQLite schema, migrations, audit log, backup |
+| `lib/screens`, `lib/ui` | Interface, themes, charts, forms |
+| `lib/services` | File dialogs, CSV and PDF export |
