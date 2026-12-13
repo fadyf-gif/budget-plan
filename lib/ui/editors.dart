@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
 import '../core/iterable.dart';
-import '../core/money.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/schedule.dart';
