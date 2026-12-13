@@ -23,6 +23,23 @@ Future<void> fill(WidgetTester tester, String field, String text) async {
   await tester.pumpAndSettle();
 }
 
+/// Closes the on-screen keyboard, which animates outside Flutter's control,
+/// then saves and checks the form really closed.
+Future<void> save(WidgetTester tester) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await Future<void>.delayed(const Duration(milliseconds: 1200));
+  await tester.pumpAndSettle();
+  await tapOn(tester, find.widgetWithText(FilledButton, 'Save'));
+  final shown = find
+      .byType(Text)
+      .evaluate()
+      .map((e) => (e.widget as Text).data)
+      .whereType<String>()
+      .join(' | ');
+  expect(find.text('Cancel'), findsNothing,
+      reason: 'The form stayed open. On screen: $shown');
+}
+
 Future<void> goTo(WidgetTester tester, String section) async {
   if (find.byType(NavigationRail).evaluate().isNotEmpty) {
     await tapOn(
@@ -52,29 +69,31 @@ void main() {
 
     await tapOn(tester, find.text('Name it'));
     await fill(tester, 'name', 'Device test');
-    await tapOn(tester, find.text('Save'));
+    await save(tester);
     await tapOn(tester, find.text('Next'));
     await tapOn(tester, find.widgetWithText(FilledButton, 'Income earner'));
     await fill(tester, 'name', 'Alex');
-    await tapOn(tester, find.text('Save'));
+    await save(tester);
     await tapOn(tester, find.text('Next'));
     await tapOn(tester, find.widgetWithText(TextButton, 'Income'));
     await fill(tester, 'amount_cents', '90000');
-    await tapOn(tester, find.text('Save'));
-    expect(find.text('Take-home a year'), findsOneWidget);
+    await save(tester);
+    expect(store.data.incomes, hasLength(1));
+    expect(find.text('Take-home a year'), findsOneWidget,
+        reason: 'Stored amount: ${store.data.incomes.single.amountCents}');
     await tapOn(tester, find.text('Finish later'));
     expect(find.text('Device test'), findsOneWidget);
 
     await goTo(tester, 'Household');
     await tapOn(tester, find.byTooltip('Edit Employment'));
     await fill(tester, 'amount_cents', '95000');
-    await tapOn(tester, find.text('Save'));
+    await save(tester);
 
     await goTo(tester, 'Spending');
     await tapOn(tester, find.widgetWithText(FilledButton, 'Add'));
     await fill(tester, 'name', 'Rent');
     await fill(tester, 'amount_cents', '2000');
-    await tapOn(tester, find.text('Save'));
+    await save(tester);
 
     await goTo(tester, 'Settings');
     await tapOn(tester, find.text('Midnight'));
