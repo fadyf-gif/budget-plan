@@ -231,9 +231,10 @@ class Fact extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: style)),
+          Expanded(flex: 3, child: Text(label, style: style)),
           const SizedBox(width: 12),
-          Flexible(
+          Expanded(
+              flex: 2,
               child: Text(value, style: style, textAlign: TextAlign.right)),
         ],
       ),

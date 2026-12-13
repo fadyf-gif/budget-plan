@@ -53,7 +53,7 @@ class _SpendingPageState extends State<SpendingPage> {
       ..sort((a, b) => b.annual.compareTo(a.annual));
     return [
       ResponsiveGrid(
-        minWidth: 200,
+        minWidth: 165,
         children: [
           StatCard(label: 'A week', value: money(weeklyFromAnnual(annual))),
           StatCard(label: 'A month', value: money(monthlyFromAnnual(annual))),
@@ -165,8 +165,9 @@ class RecurringTile extends StatelessWidget {
       ],
       subtitle:
           '${r.category} · $every${next.isEmpty ? '' : ' · next ${niceDate(next.first)}'}',
-      amount:
-          '${exactMoney(r.amountCents)} · ${money(monthlyFromAnnual(r.annual))} a month',
+      amount: r.frequency == Frequency.monthly
+          ? '${exactMoney(r.amountCents)} a month'
+          : '${exactMoney(r.amountCents)} · ${money(monthlyFromAnnual(r.annual))} a month',
       onEdit: () => editRecurring(context, payment: r),
       onDelete: () => deleteRecord(context, 'recurring', r.id, r.name),
       menu: {

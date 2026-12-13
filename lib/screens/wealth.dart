@@ -66,7 +66,7 @@ class _WealthPageState extends State<WealthPage> {
       ],
       children: [
         ResponsiveGrid(
-          minWidth: 200,
+          minWidth: 165,
           maxColumns: 4,
           children: [
             StatCard(label: 'Assets', value: money(data.assetsCents())),

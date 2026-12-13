@@ -123,7 +123,7 @@ class _OverviewPageState extends State<OverviewPage> {
           const SizedBox(height: 12),
         ],
         ResponsiveGrid(
-          minWidth: 200,
+          minWidth: 165,
           maxColumns: 4,
           children: [
             StatCard(
