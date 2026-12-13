@@ -3,7 +3,6 @@
 library;
 
 import 'package:budget_plan/app.dart';
-import 'package:budget_plan/engine/household.dart';
 import 'package:budget_plan/main.dart';
 import 'package:budget_plan/services/files.dart';
 import 'package:flutter/material.dart';
