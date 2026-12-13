@@ -23,21 +23,40 @@ Future<void> fill(WidgetTester tester, String field, String text) async {
   await tester.pumpAndSettle();
 }
 
+String onScreen() => find
+    .byType(Text)
+    .evaluate()
+    .map((e) => (e.widget as Text).data)
+    .whereType<String>()
+    .join(' | ');
+
+/// Database writes finish outside Flutter's frame schedule, so wait for the
+/// store to announce the change before checking anything.
+Future<void> changes(WidgetTester tester, Listenable store,
+    Future<void> Function() action) async {
+  var changed = false;
+  void listener() => changed = true;
+  store.addListener(listener);
+  await action();
+  for (var i = 0; i < 100 && !changed; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await tester.pump();
+  }
+  store.removeListener(listener);
+  expect(changed, isTrue, reason: 'Nothing was saved. On screen: ${onScreen()}');
+  await tester.pumpAndSettle();
+}
+
 /// Closes the on-screen keyboard, which animates outside Flutter's control,
 /// then saves and checks the form really closed.
-Future<void> save(WidgetTester tester) async {
+Future<void> save(WidgetTester tester, Listenable store) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await Future<void>.delayed(const Duration(milliseconds: 1200));
   await tester.pumpAndSettle();
-  await tapOn(tester, find.widgetWithText(FilledButton, 'Save'));
-  final shown = find
-      .byType(Text)
-      .evaluate()
-      .map((e) => (e.widget as Text).data)
-      .whereType<String>()
-      .join(' | ');
+  await changes(tester, store,
+      () => tapOn(tester, find.widgetWithText(FilledButton, 'Save')));
   expect(find.text('Cancel'), findsNothing,
-      reason: 'The form stayed open. On screen: $shown');
+      reason: 'The form stayed open. On screen: ${onScreen()}');
 }
 
 Future<void> goTo(WidgetTester tester, String section) async {
@@ -69,35 +88,38 @@ void main() {
 
     await tapOn(tester, find.text('Name it'));
     await fill(tester, 'name', 'Device test');
-    await save(tester);
+    await save(tester, store);
     await tapOn(tester, find.text('Next'));
     await tapOn(tester, find.widgetWithText(FilledButton, 'Income earner'));
     await fill(tester, 'name', 'Alex');
-    await save(tester);
+    await save(tester, store);
     await tapOn(tester, find.text('Next'));
     await tapOn(tester, find.widgetWithText(TextButton, 'Income'));
     await fill(tester, 'amount_cents', '90000');
-    await save(tester);
+    await save(tester, store);
     expect(store.data.incomes, hasLength(1));
     expect(find.text('Take-home a year'), findsOneWidget,
         reason: 'Stored amount: ${store.data.incomes.single.amountCents}');
-    await tapOn(tester, find.text('Finish later'));
+    await changes(
+        tester, store, () => tapOn(tester, find.text('Finish later')));
     expect(find.text('Device test'), findsOneWidget);
 
     await goTo(tester, 'Household');
     await tapOn(tester, find.byTooltip('Edit Employment'));
     await fill(tester, 'amount_cents', '95000');
-    await save(tester);
+    await save(tester, store);
 
     await goTo(tester, 'Spending');
     await tapOn(tester, find.widgetWithText(FilledButton, 'Add'));
     await fill(tester, 'name', 'Rent');
     await fill(tester, 'amount_cents', '2000');
-    await save(tester);
+    await save(tester, store);
 
     await goTo(tester, 'Settings');
-    await tapOn(tester, find.text('Midnight'));
-    await tapOn(tester, find.text('Dark'));
+    await changes(
+        tester, store, () => tapOn(tester, find.text('Midnight')));
+    await changes(
+        tester, store, () => tapOn(tester, find.text('Dark')));
     final net = store.data.cashFlow(store.today).netMonthlyCents;
 
     await tester.pumpWidget(const SizedBox());
