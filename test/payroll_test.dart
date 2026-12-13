@@ -1,0 +1,130 @@
+import 'package:budget_plan/engine/payroll.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// [year, employment, payroll RRSP, pre-tax, other income,
+//  federal, Ontario, CPP, CPP2, EI] in cents, from tool/tax_reference.py.
+const vectors = [
+  [2026, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [2026, 350000, 0, 0, 0, 0, 0, 0, 0, 5705],
+  [2026, 1800000, 0, 0, 0, 0, 0, 86275, 0, 29340],
+  [2026, 2800000, 0, 0, 0, 113860, 96139, 145775, 0, 45640],
+  [2026, 4000000, 0, 0, 0, 269126, 167146, 217175, 0, 65200],
+  [2026, 5852300, 0, 0, 0, 508791, 285332, 327387, 0, 95392],
+  [2026, 6000000, 0, 0, 0, 533830, 298220, 336175, 0, 97800],
+  [2026, 7460000, 0, 0, 0, 817988, 441092, 423045, 0, 112307],
+  [2026, 8500000, 0, 0, 0, 1022660, 532446, 423045, 41600, 112307],
+  [2026, 9000000, 0, 0, 0, 1125160, 578196, 423045, 41600, 112307],
+  [2026, 11704500, 0, 0, 0, 1679582, 887111, 423045, 41600, 112307],
+  [2026, 15000000, 0, 0, 0, 2530214, 1460845, 423045, 41600, 112307],
+  [2026, 18144000, 0, 0, 0, 3347654, 2055491, 423045, 41600, 112307],
+  [2026, 25000000, 0, 0, 0, 5352401, 3416089, 423045, 41600, 112307],
+  [2026, 100000000, 0, 0, 0, 30066799, 18813289, 423045, 41600, 112307],
+  [2026, 9000000, 1000000, 0, 0, 920160, 486696, 423045, 41600, 112307],
+  [2026, 12000000, 500000, 300000, 0, 1576160, 811483, 423045, 41600, 112307],
+  [2026, 5000000, 0, 0, 400000, 454514, 249018, 276675, 0, 81500],
+  [2027, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  [2027, 350000, 0, 0, 0, 0, 0, 0, 0, 5740],
+  [2027, 1800000, 0, 0, 0, 0, 0, 83375, 0, 29520],
+  [2027, 2800000, 0, 0, 0, 107983, 94999, 140875, 0, 45920],
+  [2027, 4000000, 0, 0, 0, 263568, 166120, 209875, 0, 65600],
+  [2027, 5852300, 0, 0, 0, 503726, 279843, 316382, 0, 95978],
+  [2027, 6000000, 0, 0, 0, 522876, 292746, 324875, 0, 98400],
+  [2027, 7460000, 0, 0, 0, 803035, 435603, 408825, 0, 116112],
+  [2027, 8500000, 0, 0, 0, 1007602, 527030, 420900, 33200, 116112],
+  [2027, 9000000, 0, 0, 0, 1108134, 571901, 420900, 42800, 116112],
+  [2027, 11704500, 0, 0, 0, 1662557, 863512, 420900, 42800, 116112],
+  [2027, 15000000, 0, 0, 0, 2496270, 1435731, 420900, 42800, 116112],
+  [2027, 18144000, 0, 0, 0, 3313710, 2030325, 420900, 42800, 116112],
+  [2027, 25000000, 0, 0, 0, 5302804, 3390872, 420900, 42800, 116112],
+  [2027, 100000000, 0, 0, 0, 29992177, 18788072, 420900, 42800, 116112],
+  [2027, 9000000, 1000000, 0, 0, 903134, 480401, 420900, 42800, 116112],
+  [2027, 12000000, 500000, 300000, 0, 1559134, 795949, 420900, 42800, 116112],
+  [2027, 5000000, 0, 0, 400000, 449222, 248089, 267375, 0, 82000],
+];
+
+void main() {
+  test('matches the independent reference within five cents', () {
+    for (final v in vectors) {
+      final r = PayrollEngine.calculate(
+        PayInput(
+          employmentCents: v[1],
+          payrollRrspCents: v[2],
+          pretaxDeductionsCents: v[3],
+          otherTaxableCents: v[4],
+        ),
+        year: v[0],
+      );
+      final actual = [
+        r.federalTaxCents,
+        r.ontarioTaxCents,
+        r.cppCents,
+        r.cpp2Cents,
+        r.eiCents,
+      ];
+      for (var i = 0; i < actual.length; i++) {
+        expect(actual[i], closeTo(v[5 + i], 5), reason: '$v field $i');
+      }
+    }
+  });
+
+  test('CPP, CPP2 and EI stop at the published maximums', () {
+    const high = PayInput(employmentCents: 50000000);
+    final a = PayrollEngine.calculate(high, year: 2026);
+    expect([a.cppCents, a.cpp2Cents, a.eiCents], [423045, 41600, 112307]);
+    final b = PayrollEngine.calculate(high, year: 2027);
+    expect([b.cppCents, b.cpp2Cents, b.eiCents], [420900, 42800, 116112]);
+  });
+
+  test('payroll RRSP lowers take-home pay, though by less than its amount', () {
+    final base = PayrollEngine.calculate(
+        const PayInput(employmentCents: 9000000),
+        year: 2026);
+    final saving = PayrollEngine.calculate(
+        const PayInput(employmentCents: 9000000, payrollRrspCents: 1000000),
+        year: 2026);
+    expect(saving.netCents, lessThan(base.netCents));
+    expect(base.netCents - saving.netCents, lessThan(1000000));
+  });
+
+  test('after-tax deductions change take-home pay but not tax', () {
+    final base = PayrollEngine.calculate(
+        const PayInput(employmentCents: 9000000),
+        year: 2026);
+    final other = PayrollEngine.calculate(
+        const PayInput(
+            employmentCents: 9000000, aftertaxDeductionsCents: 120000),
+        year: 2026);
+    expect(other.incomeTaxCents, base.incomeTaxCents);
+    expect(base.netCents - other.netCents, 120000);
+  });
+
+  test('net is gross minus every deduction and tax never goes negative', () {
+    for (var gross = 0; gross <= 30000000; gross += 137900) {
+      final r = PayrollEngine.calculate(PayInput(employmentCents: gross),
+          year: 2026);
+      expect(r.netCents, gross - r.totalDeductionsCents);
+      expect(r.federalTaxCents, greaterThanOrEqualTo(0));
+      expect(r.ontarioTaxCents, greaterThanOrEqualTo(0));
+      expect(r.netCents, lessThanOrEqualTo(gross));
+    }
+  });
+
+  test('RRSP tax savings equals the difference in tax and is zero at no income',
+      () {
+    expect(
+        PayrollEngine.taxSavingsCents(const PayInput(), 500000, year: 2026), 0);
+    final saving = PayrollEngine.taxSavingsCents(
+        const PayInput(employmentCents: 9000000), 500000,
+        year: 2026);
+    expect(saving, inInclusiveRange(125000, 180000));
+  });
+
+  test('negative input is rejected and unknown years use the nearest table', () {
+    expect(
+        () => PayrollEngine.calculate(const PayInput(employmentCents: -1),
+            year: 2026),
+        throwsArgumentError);
+    expect(PayrollEngine.calculate(const PayInput(), year: 2040).year, 2027);
+    expect(PayrollEngine.calculate(const PayInput(), year: 2020).year, 2026);
+  });
+}

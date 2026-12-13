@@ -1,37 +1,31 @@
 name: budget_plan
-description: A cross-platform household financial planning application.
+description: A household financial planner for Android tablets and Windows.
 publish_to: "none"
-version: 0.2.0+2
+version: 1.0.0+10
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.6.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  cupertino_icons: ^1.0.8
+  file_picker: ^13.6.2
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  pdf: ^3.11.3
   shared_preferences: ^2.5.3
-  fl_chart: ^1.1.1
   sqflite: ^2.4.2
   sqflite_common: ^2.5.5
   sqflite_common_ffi: ^2.3.6
-  path_provider: ^2.1.5
-  path: ^1.9.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   flutter_lints: ^5.0.0
-  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/branding/
-
-flutter_launcher_icons:
-  android: true
-  ios: false
-  image_path: "assets/branding/dollar_mark.png"
-  adaptive_icon_background: "#244A3B"
-  adaptive_icon_foreground: "assets/branding/dollar_mark.png"
+    - assets/branding/icon.png

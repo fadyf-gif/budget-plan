@@ -1,0 +1,329 @@
+import 'package:flutter/material.dart';
+
+import '../data/models.dart';
+import '../ui/editors.dart';
+import '../ui/scope.dart';
+import '../ui/widgets.dart';
+import 'goals.dart';
+import 'household.dart';
+import 'settings.dart';
+import 'spending.dart';
+import 'wealth.dart';
+
+class _Step {
+  const _Step(this.title, this.why, this.build);
+  final String title;
+  final String why;
+  final List<Widget> Function(BuildContext context) build;
+}
+
+/// Guided setup. Every answer is saved as it is given, so it can be skipped,
+/// left and resumed, and nothing is asked twice.
+class Onboarding extends StatefulWidget {
+  const Onboarding({super.key});
+
+  @override
+  State<Onboarding> createState() => _OnboardingState();
+}
+
+class _OnboardingState extends State<Onboarding> {
+  int _index = 0;
+
+  late final List<_Step> _steps = [
+    _Step('Your household',
+        'A few short questions build your overview. Skip anything and add it later.',
+        _welcome),
+    _Step('Who is in it?',
+        'Add each person, and say who earns an income and who depends on someone.',
+        _members),
+    _Step('Income',
+        'Pay is used to estimate tax, CPP, EI and take-home pay for each earner.',
+        _income),
+    _Step('Savings and debts',
+        'Balances give you net worth; contributions shape your cash flow.',
+        _accounts),
+    _Step('Your home',
+        'Housing is usually the largest cost. Only questions that apply are shown.',
+        _housing),
+    _Step('Regular bills', 'These repeat, so you only enter them once.', _bills),
+    _Step('Everyday spending',
+        'Rough monthly amounts are enough. No need to record every purchase.',
+        (_) => const [EverydayEstimates()]),
+    _Step('Goals', 'What you are working towards decides what to set aside.',
+        _goals),
+  ];
+
+  List<Widget> _welcome(BuildContext context) {
+    final data = AppScope.store(context).data;
+    final named = data.settings['household_name'];
+    return [
+      Panel(
+        title: 'What should we call your household?',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (named != null) Text(named, style: context.text.headlineSmall),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => renameHousehold(context),
+              child: Text(named == null ? 'Name it' : 'Change'),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        title: 'Already have a backup?',
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton(
+            onPressed: () => restoreFromFile(context),
+            child: const Text('Restore from file'),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _members(BuildContext context) {
+    final data = AppScope.store(context).data;
+    return [
+      Panel(
+        child: Column(
+          children: [
+            if (data.members.isEmpty)
+              const Missing('No one added yet.'),
+            for (final m in data.members)
+              RecordTile(
+                title: m.name,
+                tags: [m.role.label],
+                subtitle:
+                    m.birthYear == null ? null : 'Born ${m.birthYear}',
+                onEdit: () => editMember(context, member: m),
+                onDelete: () => deleteRecord(context, 'members', m.id, m.name,
+                    consequence: 'Their income is deleted too.'),
+              ),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              FilledButton.icon(
+                onPressed: () => editMember(context),
+                icon: const Icon(Icons.add),
+                label: const Text('Income earner'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    editMember(context, role: MemberRole.dependant),
+                icon: const Icon(Icons.add),
+                label: const Text('Financial dependant'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _income(BuildContext context) {
+    final store = AppScope.store(context);
+    final earners = store.data.earners;
+    return [
+      if (earners.isEmpty)
+        const Panel(
+            child: Missing(
+                'No income earners yet. Go back and add one, or skip this.')),
+      ResponsiveGrid(
+        minWidth: 420,
+        maxColumns: 2,
+        children: [for (final m in earners) MemberCard(m, store.today.year)],
+      ),
+    ];
+  }
+
+  List<Widget> _accounts(BuildContext context) {
+    final data = AppScope.store(context).data;
+    return [
+      Panel(
+        note: 'Add what you have: chequing, savings, RRSP, TFSA, RESP, FHSA, your home, mortgage and loans.',
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final k in [
+              AccountKind.chequing,
+              AccountKind.tfsa,
+              AccountKind.rrsp,
+              AccountKind.resp,
+              AccountKind.fhsa,
+              AccountKind.property,
+              AccountKind.mortgage,
+              AccountKind.creditCard,
+            ])
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 18),
+                label: Text(k.label),
+                onPressed: () => editAccount(context, kind: k),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
+      ResponsiveGrid(children: [for (final a in data.accounts) AccountCard(a)]),
+    ];
+  }
+
+  List<Widget> _housing(BuildContext context) {
+    final store = AppScope.store(context);
+    final data = store.data;
+    final answer = data.settings['housing'];
+    final wanted = switch (answer) {
+      'rent' => ['Rent', 'Utilities', 'Insurance'],
+      'mortgage' => ['Mortgage', 'Property tax', 'Utilities', 'Insurance'],
+      'own' => ['Property tax', 'Utilities', 'Insurance'],
+      'other' => ['Utilities'],
+      _ => const <String>[],
+    };
+    final shown = data.recurring.where((r) => wanted.contains(r.category));
+    return [
+      Panel(
+        title: 'Do you rent or own?',
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (key, label) in const [
+              ('rent', 'We rent'),
+              ('mortgage', 'We own, with a mortgage'),
+              ('own', 'We own, no mortgage'),
+              ('other', 'Something else'),
+            ])
+              ChoiceChip(
+                label: Text(label),
+                selected: answer == key,
+                onSelected: (_) => store.setSetting('housing', key),
+              ),
+          ]),
+        ),
+      ),
+      if (wanted.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _categoryPicker(context, wanted),
+        for (final r in shown) RecurringTile(r),
+      ],
+    ];
+  }
+
+  Widget _categoryPicker(BuildContext context, List<String> categories) {
+    final data = AppScope.store(context).data;
+    return Panel(
+      note: 'Tap what applies and enter the amount.',
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final c in categories)
+            ActionChip(
+              avatar: Icon(
+                  data.recurring.any((r) => r.category == c)
+                      ? Icons.check
+                      : Icons.add,
+                  size: 18),
+              label: Text(c),
+              onPressed: () {
+                final existing =
+                    data.recurring.where((r) => r.category == c).toList();
+                editRecurring(context,
+                    category: c,
+                    payment: existing.length == 1 ? existing.first : null);
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  List<Widget> _bills(BuildContext context) {
+    final data = AppScope.store(context).data;
+    const housing = {'Mortgage', 'Rent', 'Property tax'};
+    return [
+      _categoryPicker(context,
+          recurringCategories.where((c) => !housing.contains(c)).toList()),
+      const SizedBox(height: 12),
+      for (final r in data.recurring) RecurringTile(r),
+    ];
+  }
+
+  List<Widget> _goals(BuildContext context) {
+    final data = AppScope.store(context).data;
+    return [
+      Panel(
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.icon(
+            onPressed: () => editGoal(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Savings goal'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => editGoal(context, long: true),
+            icon: const Icon(Icons.add),
+            label: const Text('Investment goal'),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 12),
+      ResponsiveGrid(children: [
+        for (final g in data.goals)
+          g.longTerm ? InvestmentGoalCard(g) : SavingsGoalCard(g),
+      ]),
+    ];
+  }
+
+  Future<void> _finish() =>
+      AppScope.store(context).setSetting('onboarded', '1');
+
+  @override
+  Widget build(BuildContext context) {
+    // Depend on the store so lists refresh after each save.
+    AppScope.store(context);
+    final step = _steps[_index];
+    final last = _index == _steps.length - 1;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Step ${_index + 1} of ${_steps.length}'),
+        actions: [
+          TextButton(onPressed: _finish, child: const Text('Finish later')),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(4),
+          child: LinearProgressIndicator(value: (_index + 1) / _steps.length),
+        ),
+      ),
+      body: SafeArea(
+        child: PageBody(
+          key: ValueKey(_index),
+          title: step.title,
+          subtitle: step.why,
+          children: step.build(context),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Row(
+            children: [
+              if (_index > 0)
+                OutlinedButton(
+                    onPressed: () => setState(() => _index--),
+                    child: const Text('Back')),
+              const Spacer(),
+              if (!last)
+                TextButton(
+                    onPressed: () => setState(() => _index++),
+                    child: const Text('Skip')),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: last ? _finish : () => setState(() => _index++),
+                child: Text(last ? 'See my overview' : 'Next'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

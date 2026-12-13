@@ -2,106 +2,141 @@ name: Flutter CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "redesign/**"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+permissions:
+  contents: read
 
 jobs:
   analyze-and-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - name: Render screenshots
+        if: always()
+        run: flutter test test/screens_test.dart --update-goldens
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: test/shots
 
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Analyze
-        run: flutter analyze --no-fatal-infos
-
-      - name: Run tests
-        run: flutter test
-
-  build-android:
+  android:
     needs: analyze-and-test
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-
-      - name: Generate Android runner
-        run: flutter create --platforms=android .
-
-      - name: Generate dollar sign launcher icon
+      # Keeps the signing path exercised before the real secrets exist.
+      - name: Make a throwaway key when none is configured
+        if: env.ANDROID_KEYSTORE_BASE64 == ''
         run: |
-          sudo apt-get update
-          sudo apt-get install -y imagemagick
-          convert assets/branding/dollar_mark.svg -resize 1024x1024 assets/branding/dollar_mark.png
-          sed -i 's/android:label="[^"]*"/android:label="Financial Planner"/' android/app/src/main/AndroidManifest.xml
-          flutter pub get
-          dart run flutter_launcher_icons
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release APK
-        run: flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          password=$(openssl rand -hex 16)
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/throwaway.p12" \
+            -alias planner -keyalg RSA -keysize 3072 -validity 30 \
+            -storepass "$password" -keypass "$password" -dname "CN=Throwaway CI key"
+          echo "ANDROID_KEYSTORE_BASE64=$(base64 -w0 "$RUNNER_TEMP/throwaway.p12")" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "::warning::No signing key secret. This APK is signed with a temporary key, so a later build cannot update it in place."
+      - name: Generate the Android runner
+        run: |
+          flutter create --platforms=android --org ca.fadyf --project-name budget_plan .
+          rm -f test/widget_test.dart
+          python3 tool/prepare_platforms.py android
+      - run: flutter pub get
+      # The package repositories sometimes rate-limit shared runners (HTTP 429).
+      - name: Build the release APK
+        run: |
+          for attempt in 1 2 3; do
+            flutter build apk --release && exit 0
+            sleep $((attempt * 90))
+          done
+          exit 1
+      - name: Inspect the APK
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/aapt" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -E "^package|application-label:|sdkVersion|targetSdk|native-code|uses-permission"
+          "$tools/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+          ls -l build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
         with:
-          name: budget-planner-android-apk
+          name: financial-planner-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test on a tablet emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_c
+          script: bash tool/android_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-shots
+          path: shots
 
-  build-windows:
+  windows:
     needs: analyze-and-test
     runs-on: windows-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install unzip for Flutter setup
-        run: choco install unzip -y --no-progress
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
-
-      - name: Generate Windows runner
-        run: flutter create --platforms=windows .
-
-      - name: Set app name and dollar sign icon
-        shell: pwsh
+      - name: Generate the Windows runner
+        shell: bash
         run: |
-          choco install imagemagick -y --no-progress
-          magick assets/branding/dollar_mark.svg -resize 256x256 assets/branding/dollar_mark.png
-          magick assets/branding/dollar_mark.png windows/runner/resources/app_icon.ico
-          (Get-Content windows/runner/main.cpp) -replace 'budget_plan', 'Financial Planner' | Set-Content windows/runner/main.cpp
-
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Build release Windows app
-        run: flutter build windows --release
-
-      - name: Upload Windows build
-        uses: actions/upload-artifact@v4
+          flutter create --platforms=windows --project-name budget_plan .
+          rm -f test/widget_test.dart
+          python tool/prepare_platforms.py windows
+      - run: flutter pub get
+      - name: Test on Windows
+        run: flutter test integration_test -d windows
+      - run: flutter build windows --release
+      - name: Launch the release build
+        run: ./tool/windows_check.ps1
+      - name: Package
+        run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath FinancialPlanner-Windows.zip
+      - uses: actions/upload-artifact@v4
         with:
-          name: budget-planner-windows
-          path: build/windows/x64/runner/Release/
+          name: financial-planner-windows
+          path: FinancialPlanner-Windows.zip
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-shots
+          path: shots
