@@ -44,14 +44,14 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 |---|---|---|---|
 | 0 | | Audit and plan | Done |
 | 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | Done |
-| 2 | | Equity per property and vehicle, net worth groups | |
-| 3 | v5 | Income types and dates, life events | |
-| 4 | v5 | Several supporters per dependant, rules enforced by triggers | |
-| 5 | v6 | Annual RRSP/TFSA review and prompts | |
-| 6 | v6 | RESP beneficiaries (individual and family), goals, withdrawals | |
+| 2 | | Equity per property and vehicle, net worth groups | Done |
+| 3 | v5 | Income types and dates, life events | In progress |
+| 4 | v6 | Several supporters per dependant, rules enforced by triggers | |
+| 5 | v7 | Annual RRSP/TFSA review and prompts | |
+| 6 | v7 | RESP beneficiaries (individual and family), goals, withdrawals | |
 | 7 | | Compact comparison when creating a short-term goal | |
-| 8 | v7 | Contribution confirmations as transfers, reversal | |
-| 9 | v7 | Salary deposit account per earner | |
+| 8 | v8 | Contribution confirmations as transfers, reversal | |
+| 9 | v8 | Salary deposit account per earner | |
 | 10 | | PIN lock with secure storage | |
 | 11 | | Integration review, builds, report | |
 
@@ -76,19 +76,27 @@ Behaviour changes to mention in the final report:
 Open: screens have only been checked by automated layout tests, not by eye.
 "Details" of a record is its card plus its change history.
 
+## Stage 2 results
+
+Passed in run 49397649514: analyze with no issues, 72 tests and 13 screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/engine/household.dart` (`netWorthBreakdown`, `assetSummary`),
+`lib/ui/breakdown.dart` (new), `lib/screens/{overview,wealth}.dart`,
+`lib/ui/editors.dart`, `test/equity_test.dart` (new).
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
 ### 2026-12-14
-- Stage 1 done.
+- Stages 1 and 2 done.
 
 ## Next action
 
-Stage 2: net worth breakdown and per-property/vehicle equity in
-`lib/engine/household.dart`, shown on Overview and Wealth;
-tests in `test/equity_test.dart`.
+Stage 3: push `lib/` changes and `test/life_events_test.dart`, then fix
+whatever CI reports.
 
 ## Known errors
 
