@@ -43,7 +43,7 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | Stage | Database | Main work | State |
 |---|---|---|---|
 | 0 | | Audit and plan | Done |
-| 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | In progress |
+| 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | Done |
 | 2 | | Equity per property and vehicle, net worth groups | |
 | 3 | v5 | Income types and dates, life events | |
 | 4 | v5 | Several supporters per dependant, rules enforced by triggers | |
@@ -58,15 +58,37 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 Rules: migrations only add or copy, never drop data; a copy of the old database
 file is kept before upgrading; older backups stay restorable.
 
+## Stage 1 results
+
+Passed in run 49277274267 (commit 89cce00): analyze with no issues, 70 tests
+and 13 screen renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{household,planning,protection}.dart`,
+`lib/screens/{goals,household,spending,wealth}.dart`, `lib/screens/advisor/tax.dart`,
+`lib/ui/{adviser_editors,editors,forms,widgets}.dart`,
+`test/multiple_entries_test.dart` (new), `test/store_test.dart`.
+
+Behaviour changes to mention in the final report:
+- A debt's minimum payment now counts in cash flow when no bill covers it.
+- A person or account with history is archived, not deleted.
+
+Open: screens have only been checked by automated layout tests, not by eye.
+"Details" of a record is its card plus its change history.
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
+### 2026-12-14
+- Stage 1 done.
+
 ## Next action
 
-Stage 1: schema version 4 in `lib/data/database.dart`, then models, store,
-obligations, screens and `test/multiple_entries_test.dart`.
+Stage 2: net worth breakdown and per-property/vehicle equity in
+`lib/engine/household.dart`, shown on Overview and Wealth;
+tests in `test/equity_test.dart`.
 
 ## Known errors
 
