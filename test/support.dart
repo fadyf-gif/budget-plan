@@ -174,3 +174,41 @@ Future<void> seed(Store s) async {
     'inflation_bps': 200,
   });
 }
+
+/// Adds the details the Financial Advisor uses on top of [seed].
+Future<void> seedPlanning(Store s) async {
+  final data = s.data;
+  final adults =
+      data.members.where((m) => m.name == 'Alex' || m.name == 'Sam').toList();
+  final kid = data.members.firstWhere((m) => m.name == 'Robin');
+  await s.save('mortgages', {
+    'account_id': data.accounts.firstWhere((a) => a.name == 'Mortgage').id,
+    'original_cents': 45000000,
+    'remaining_months': 276,
+    'rate_bps': 459,
+    'renewal_date': '2027-03-01',
+    'lump_privilege_bps': 1500,
+  });
+  for (final m in adults) {
+    await s.save('members', {
+      'id': m.id,
+      'cpp_monthly_cents': 90000,
+      'oas_years': 40,
+      'retirement_age': 65,
+    });
+    await s.save('tax_positions', {
+      'member_id': m.id,
+      'year': 2026,
+      'rrsp_limit_cents': 3000000,
+      'tfsa_room_cents': 4000000,
+      'next_income_cents': 9800000,
+    });
+  }
+  for (var year = 2021; year <= 2025; year++) {
+    await s.save('resp_years',
+        {'member_id': kid.id, 'year': year, 'contribution_cents': 200000});
+  }
+  await s.save('members', {'id': kid.id, 'edu_cost_cents': 1500000});
+  await s.setSetting('risk_reaction', 'hold');
+  await s.setSetting('family_net_income_cents', '13000000');
+}

@@ -4,6 +4,8 @@ A household financial planner for Android tablets and Windows, built with
 Flutter. Data stays on the device: no accounts, no bank connections, no cloud.
 
 - [What is implemented, test results and limitations](docs/REPORT.md)
+- [Financial Advisor: scope and limitations](docs/ADVISER_REPORT.md)
+- [Financial accuracy report](docs/FINANCIAL_ACCURACY.md)
 - [Tax sources and assumptions](docs/TAX_SOURCES.md)
 
 ## Get a build

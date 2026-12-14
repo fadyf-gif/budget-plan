@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
+import '../ui/adviser_editors.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -51,7 +52,64 @@ class _OnboardingState extends State<Onboarding> {
         (_) => const [EverydayEstimates()]),
     _Step('Goals', 'What you are working towards decides what to set aside.',
         _goals),
+    _Step('Planning ahead',
+        'These shape the Financial Advisor. Every one can be skipped.',
+        _planning),
   ];
+
+  /// Only the questions that apply to this household.
+  List<Widget> _planning(BuildContext context) {
+    final data = AppScope.store(context).data;
+    final children =
+        data.members.where((m) => m.role == MemberRole.dependant).toList();
+    final adults =
+        data.members.where((m) => m.role != MemberRole.dependant).toList();
+    final mortgages = data.openAccounts
+        .where((a) => a.kind == AccountKind.mortgage)
+        .toList();
+    Widget buttons(String title, String why, List<(String, VoidCallback)> all) =>
+        Panel(
+          title: title,
+          note: why,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final (label, open) in all)
+                OutlinedButton(onPressed: open, child: Text(label)),
+            ]),
+          ),
+        );
+    return [
+      buttons(
+          'Your priorities',
+          'Retirement spending, comfort with risk and, with children, family income.',
+          [('Answer planning questions', () => editAssumptions(context))]),
+      if (adults.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        buttons(
+            'Retirement and pensions',
+            'CPP estimate, workplace pension and employer matching change the projection.',
+            [for (final m in adults) (m.name, () => editAdviserProfile(context, m))]),
+        const SizedBox(height: 12),
+        buttons(
+            'RRSP and TFSA room',
+            'From your Notice of Assessment. Needed before any contribution is suggested.',
+            [for (final m in adults) (m.name, () => editTaxPosition(context, m))]),
+      ],
+      if (children.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        buttons(
+            'Children\'s education',
+            'RESP history decides how much grant can still be collected.',
+            [for (final m in children) (m.name, () => editRespYear(context, m))]),
+      ],
+      if (mortgages.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        buttons('Mortgage', 'Rate, amortization and renewal date.',
+            [for (final a in mortgages) (a.name, () => editMortgage(context, a))]),
+      ],
+    ];
+  }
 
   List<Widget> _welcome(BuildContext context) {
     final data = AppScope.store(context).data;

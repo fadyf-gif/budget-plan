@@ -35,7 +35,11 @@ class Store extends ChangeNotifier {
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = OFF'),
         onCreate: (db, _) => createSchema(db),
         onUpgrade: (db, from, _) async {
-          if (from == 1) await migrateFromV1(db);
+          if (from == 1) {
+            await migrateFromV1(db);
+          } else if (from == 2) {
+            await upgradeToVersion3(db);
+          }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
       ),
@@ -66,6 +70,14 @@ class Store extends ChangeNotifier {
           .map(Entry.new)
           .toList(),
       goals: (await all('goals')).map(Goal.new).toList(),
+      mortgages: (await all('mortgages')).map(Mortgage.new).toList(),
+      positions: (await all('tax_positions')).map(TaxPosition.new).toList(),
+      tfsaMoves: (await all('tfsa_moves', 'occurred_on DESC, id DESC'))
+          .map(TfsaMove.new)
+          .toList(),
+      respYears:
+          (await all('resp_years', 'year')).map(RespYear.new).toList(),
+      policies: (await all('policies')).map(Policy.new).toList(),
     );
     notifyListeners();
   }
@@ -118,6 +130,11 @@ class Store extends ChangeNotifier {
       final children = <String, String>{
         if (table == 'members') 'incomes': 'member_id = ?',
         if (table == 'members') 'deductions': 'member_id = ?',
+        if (table == 'members') 'tax_positions': 'member_id = ?',
+        if (table == 'members') 'tfsa_moves': 'member_id = ?',
+        if (table == 'members') 'resp_years': 'member_id = ?',
+        if (table == 'members') 'policies': 'member_id = ?',
+        if (table == 'accounts') 'mortgages': 'account_id = ?',
         if (table == 'accounts')
           'entries': 'account_id = ? OR destination_account_id = ?',
       };
@@ -215,12 +232,18 @@ class Store extends ChangeNotifier {
         decoded['tables'] is! Map) {
       throw const FormatException('This file is not a Financial Planner backup.');
     }
-    if (decoded['version'] != schemaVersion) {
+    // Version 2 backups simply have none of the newer tables.
+    final version = decoded['version'];
+    if (version != schemaVersion && version != 2) {
       throw const FormatException(
           'This backup was made by a different version of the app.');
     }
     final content = decoded['tables'] as Map;
-    if (tables.any((t) => content[t] is! List)) {
+    const added = {
+      'mortgages', 'tax_positions', 'tfsa_moves', 'resp_years', 'policies',
+    };
+    if (tables.any((t) =>
+        content[t] is! List && !(version == 2 && added.contains(t)))) {
       throw const FormatException('The backup is incomplete.');
     }
     await _db.transaction((tx) async {
@@ -229,7 +252,7 @@ class Store extends ChangeNotifier {
         await tx.delete(table);
       }
       for (final table in tables) {
-        for (final row in content[table] as List) {
+        for (final row in content[table] as List? ?? const []) {
           await tx.insert(table, Map<String, Object?>.from(row as Map));
         }
       }

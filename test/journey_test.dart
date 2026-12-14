@@ -15,7 +15,7 @@ void main() {
     useSize(tester, const Size(1280, 800));
     final store = await memoryStore();
     await pumpApp(tester, store);
-    expect(find.text('Step 1 of 8'), findsOneWidget);
+    expect(find.text('Step 1 of 9'), findsOneWidget);
 
     await tapOn(tester, find.text('Name it'));
     await fill(tester, 'name', 'The Testers');
@@ -37,9 +37,9 @@ void main() {
     await tapOn(tester, find.text('Save'));
     expect(find.text('Take-home a year'), findsOneWidget);
 
-    for (var step = 3; step < 8; step++) {
+    for (var step = 3; step < 9; step++) {
       await tapOn(tester, find.text('Skip'));
-      expect(find.text('Step ${step + 1} of 8'), findsOneWidget);
+      expect(find.text('Step ${step + 1} of 9'), findsOneWidget);
     }
     await tapOn(tester, find.text('See my overview'));
     expect(find.text('The Testers'), findsOneWidget);
