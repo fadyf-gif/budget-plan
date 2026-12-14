@@ -247,6 +247,13 @@ void main() {
         'remaining_months': 276,
         'rate_bps': 459,
       });
+      // Enough income that money is left after every commitment.
+      final income = store.data.incomes.first;
+      await store.save('incomes', {
+        'id': income.id,
+        'member_id': income.memberId,
+        'amount_cents': 25000000,
+      });
       var plan = buildAllocation(Planning(store.data, store.today))!;
       expect(plan.amountOf(LineKind.prepayment), 0);
       expect(plan.amountOf(LineKind.invest), 0);
