@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import '../core/money.dart';
 import '../data/models.dart';
+import 'allocation.dart';
 import 'household.dart';
 import 'mortgage.dart';
 import 'portfolio.dart';
@@ -83,6 +84,15 @@ class Planning {
     _build();
   }
 
+  static final _cache = Expando<Planning>();
+
+  /// Reuses the work already done for these records on this day.
+  static Planning of(HouseholdData data, DateTime today) {
+    final found = _cache[data];
+    if (found != null && found.today == today) return found;
+    return _cache[data] = Planning(data, today);
+  }
+
   final HouseholdData data;
   final DateTime today;
   int get year => today.year;
@@ -99,6 +109,12 @@ class Planning {
   late final RetirementInput? retirement;
   late final bool spendingTargetEstimated;
   late final RiskProfile risk;
+
+  late final RetirementResult? projection =
+      retirement == null ? null : projectRetirement(retirement!);
+  late final int? extraForRetirement =
+      retirement == null ? null : requiredExtraMonthly(retirement!);
+  late final Allocation? allocation = buildAllocation(this);
   final List<String> missing = [];
   final List<String> assumptions = [];
 

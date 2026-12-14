@@ -208,7 +208,7 @@ Allocation? buildAllocation(Planning p) {
     final payroll = p.flow.payrollSavingsCents;
     final current = retirement.people
         .fold<int>(0, (s, r) => s + r.monthlySavingCents);
-    final extra = requiredExtraMonthly(retirement);
+    final extra = p.extraForRetirement;
     final needed = extra == null ? current : current + extra;
     // With no shortfall, keep what is already being saved.
     final target = math.max(current, needed) - payroll;
@@ -354,7 +354,7 @@ GoalVerdict _verdict(Planning p, Goal g, int required, int available,
     if (retirement != null && required > 0) {
       final count = (remaining / required).ceil();
       final diverted = math.min(shortBy * count, remaining);
-      final now = projectRetirement(retirement).sustainableMonthlyCents;
+      final now = p.projection!.sustainableMonthlyCents;
       final after = projectRetirement(retirement.copyWith(
               otherSavingsCents:
                   math.max(0, retirement.otherSavingsCents - diverted)))

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../ui/scope.dart';
+import 'advisor/advisor_page.dart';
 import 'goals.dart';
 import 'household.dart';
 import 'onboarding.dart';
@@ -12,6 +13,7 @@ import 'wealth.dart';
 
 enum Section {
   overview('Overview', Icons.space_dashboard_outlined),
+  advisor('Financial Advisor', Icons.psychology_alt_outlined, short: 'Advisor'),
   household('Household', Icons.groups_outlined),
   spending('Spending', Icons.receipt_long_outlined),
   wealth('Wealth', Icons.account_balance_outlined),
@@ -19,9 +21,16 @@ enum Section {
   reports('Reports', Icons.insights_outlined),
   settings('Settings', Icons.settings_outlined);
 
-  const Section(this.label, this.icon);
+  const Section(this.label, this.icon, {String? short}) : _short = short;
   final String label;
   final IconData icon;
+  final String? _short;
+
+  /// For the narrow bottom bar.
+  String get short => _short ?? label;
+
+  /// Sections in the bottom bar; the rest sit in the app bar on narrow screens.
+  static const primary = [overview, advisor, spending, wealth, goals];
 }
 
 /// Shows setup on first launch, then the main navigation.
@@ -48,6 +57,7 @@ class _ShellState extends State<Shell> {
 
   Widget get _page => switch (_section) {
         Section.overview => OverviewPage(go: _go),
+        Section.advisor => const AdvisorPage(),
         Section.household => const HouseholdPage(),
         Section.spending => const SpendingPage(),
         Section.wealth => const WealthPage(),
@@ -103,7 +113,6 @@ class _ShellState extends State<Shell> {
       );
     }
 
-    const primary = 5;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 14,
@@ -113,18 +122,21 @@ class _ShellState extends State<Shell> {
           const Text('Financial Planner'),
         ]),
         actions: [
-          for (final s in [Section.reports, Section.settings])
+          for (final s in Section.values)
+            if (!Section.primary.contains(s))
             IconButton(
                 tooltip: s.label, onPressed: () => _go(s), icon: Icon(s.icon)),
         ],
       ),
       body: SafeArea(top: false, child: body),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _section.index < primary ? _section.index : 0,
-        onDestinationSelected: (i) => _go(Section.values[i]),
+        selectedIndex: Section.primary.contains(_section)
+            ? Section.primary.indexOf(_section)
+            : 0,
+        onDestinationSelected: (i) => _go(Section.primary[i]),
         destinations: [
-          for (final s in Section.values.take(primary))
-            NavigationDestination(icon: Icon(s.icon), label: s.label),
+          for (final s in Section.primary)
+            NavigationDestination(icon: Icon(s.icon), label: s.short),
         ],
       ),
     );

@@ -115,6 +115,13 @@ void main() {
     await fill(tester, 'amount_cents', '2000');
     await save(tester, store);
 
+    await goTo(tester, 'Financial Advisor');
+    expect(find.text('What to do, in order'), findsOneWidget);
+    for (final view in ['Monthly plan', 'Retirement', 'Sources', 'Summary']) {
+      await tapOn(tester, find.widgetWithText(ChoiceChip, view));
+      expect(tester.takeException(), isNull, reason: view);
+    }
+
     await goTo(tester, 'Settings');
     await changes(
         tester, store, () => tapOn(tester, find.text('Midnight')));

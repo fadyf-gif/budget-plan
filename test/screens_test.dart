@@ -2,6 +2,7 @@
 /// overflow fails the test. Run with --update-goldens to write screenshots.
 library;
 
+import 'package:budget_plan/screens/advisor/advisor_page.dart';
 import 'package:budget_plan/screens/shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,12 +22,12 @@ void main() {
   Future<void> open(WidgetTester tester, Size size, Section section) async {
     if (size.width >= 840) {
       await goTo(tester, section.label);
-    } else if (section.index < 5) {
+    } else if (Section.primary.contains(section)) {
       await tapOn(
           tester,
           find.descendant(
               of: find.byType(NavigationBar),
-              matching: find.text(section.label)));
+              matching: find.text(section.short)));
     } else {
       await tapOn(tester, find.byTooltip(section.label));
     }
@@ -53,18 +54,41 @@ void main() {
       useSize(tester, entry.value);
       final store = await memoryStore();
       await pumpApp(tester, store);
-      for (var step = 1; step <= 8; step++) {
+      for (var step = 1; step <= 9; step++) {
         expect(tester.takeException(), isNull, reason: 'step $step');
         if (autoUpdateGoldenFiles && step < 3) {
           await expectLater(find.byType(MaterialApp),
               matchesGoldenFile('shots/${entry.key}-setup$step.png'));
         }
-        if (step < 8) await tapOn(tester, find.text('Skip'));
+        if (step < 9) await tapOn(tester, find.text('Skip'));
       }
       await tapOn(tester, find.text('See my overview'));
       for (final section in Section.values) {
         await open(tester, entry.value, section);
         expect(tester.takeException(), isNull, reason: section.label);
+      }
+      await store.close();
+    });
+  }
+
+  for (final entry in sizes.entries) {
+    testWidgets('every advisor view fits ${entry.key}', (tester) async {
+      useSize(tester, entry.value);
+      final store = await memoryStore();
+      await seed(store);
+      await seedPlanning(store);
+      await pumpApp(tester, store);
+      await open(tester, entry.value, Section.advisor);
+      for (final view in AdvisorView.values) {
+        await tapOn(tester, find.widgetWithText(ChoiceChip, view.label));
+        if (view == AdvisorView.whatIf) {
+          await tapOn(tester, find.text('Invest \$500 more a month'));
+        }
+        expect(tester.takeException(), isNull, reason: view.label);
+        if (autoUpdateGoldenFiles) {
+          await expectLater(find.byType(MaterialApp),
+              matchesGoldenFile('shots/${entry.key}-advisor-${view.name}.png'));
+        }
       }
       await store.close();
     });

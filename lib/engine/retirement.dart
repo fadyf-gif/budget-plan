@@ -326,8 +326,10 @@ _Drawdown _drawdown(
   return _Drawdown(years, depleted, firstRecovery, firstTaxRate);
 }
 
+/// Set [solve] to false to skip the search for sustainable spending when only
+/// [RetirementResult.depletedYear] is needed.
 RetirementResult projectRetirement(RetirementInput input,
-    {Shock shock = const Shock()}) {
+    {Shock shock = const Shock(), bool solve = true}) {
   final rate = realReturn(input.nominalReturnBps, input.inflation);
   final horizon = input.yearsToRetirement;
   var rrsp = input.rrspCents.toDouble();
@@ -372,7 +374,7 @@ RetirementResult projectRetirement(RetirementInput input,
   // Highest spending that does not run out.
   var low = 0;
   var high = 200000000;
-  while (high - low > 1000) {
+  while (solve && high - low > 1000) {
     final middle = (low + high) ~/ 2;
     if (_drawdown(input, rrsp, other, middle).depletedYear == null) {
       low = middle;
@@ -417,7 +419,8 @@ RetirementResult projectRetirement(RetirementInput input,
 /// would not (for example with no years left).
 int? requiredExtraMonthly(RetirementInput input) {
   bool enough(int extra) =>
-      projectRetirement(_withExtra(input, extra)).depletedYear == null;
+      projectRetirement(_withExtra(input, extra), solve: false).depletedYear ==
+      null;
   if (enough(0)) return 0;
   var high = 100000;
   while (!enough(high)) {

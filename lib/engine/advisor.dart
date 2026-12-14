@@ -159,9 +159,8 @@ List<Metric> healthMetrics(Planning p) {
         'Registered and non-registered investment accounts.'),
   ];
 
-  final r = p.retirement;
-  if (r != null) {
-    final projection = projectRetirement(r);
+  final projection = p.projection;
+  if (projection != null) {
     final ratio = projection.targetMonthlyCents <= 0
         ? 0
         : projection.sustainableMonthlyCents * 100 ~/
@@ -194,7 +193,7 @@ List<Metric> healthMetrics(Planning p) {
 }
 
 List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
-  final plan = allocation ?? buildAllocation(p);
+  final plan = allocation ?? p.allocation;
   final year = p.year;
   final result = <Recommendation>[];
   final core = p.spending.coreCents;
@@ -353,8 +352,8 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
 
   final r = p.retirement;
   if (r != null) {
-    final projection = projectRetirement(r);
-    final extra = requiredExtraMonthly(r);
+    final projection = p.projection!;
+    final extra = p.extraForRetirement;
     final behind = projection.depletedYear != null;
     result.add(Recommendation(
       id: 'retirement',
@@ -570,7 +569,7 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
 }
 
 List<Warning> warnings(Planning p, [Allocation? allocation]) {
-  final plan = allocation ?? buildAllocation(p);
+  final plan = allocation ?? p.allocation;
   final result = <Warning>[];
   for (final m in p.adults) {
     final rrsp = p.rrsp(m);
