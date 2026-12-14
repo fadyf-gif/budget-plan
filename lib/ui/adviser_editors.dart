@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/dates.dart';
 import '../core/iterable.dart';
 import '../data/models.dart';
+import '../engine/schedule.dart';
 import 'editors.dart';
 import 'forms.dart';
 import 'scope.dart';
@@ -208,29 +209,81 @@ Future<void> editRespYear(BuildContext context, Member child,
   );
 }
 
-Future<void> editPolicy(BuildContext context, Member member,
-        {Policy? policy, String kind = 'life'}) =>
-    _saveForm(
-      context,
-      table: 'policies',
-      title: '${member.name}: insurance',
-      existing: policy?.row,
-      defaults: {'kind': kind},
-      extra: {'member_id': member.id},
-      fields: const [
-        Field('kind', 'Kind', FieldType.choice, required: true, options: [
-          ('life', 'Life insurance'),
-          ('disability', 'Disability (monthly benefit)'),
-          ('critical', 'Critical illness'),
-        ]),
-        Field('coverage_cents', 'Cover amount', FieldType.money,
-            required: true,
-            empty: 0,
-            why: 'For disability, the monthly benefit.'),
-        Field('label', 'Where it is held (optional)', FieldType.text,
-            example: 'Through work'),
-      ],
-    );
+/// Any insurance policy. The premium counts as spending; the coverage is
+/// protection and never an asset.
+Future<void> editPolicy(BuildContext context,
+    {Member? member, Policy? policy, String kind = 'life'}) {
+  final data = AppScope.store(context).data;
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  final accounts = [
+    for (final a in data.openAccounts)
+      if (a.kind.isCashLike || a.kind == AccountKind.creditCard)
+        (a.id as Object, a.name),
+  ];
+  final assets = [
+    for (final a in data.openAccounts)
+      if (a.kind == AccountKind.property || a.kind == AccountKind.vehicle)
+        (a.id as Object, a.name),
+  ];
+  final bills = [
+    for (final r in data.recurring)
+      if (!r.archived && r.category == 'Insurance') (r.id as Object, r.name),
+  ];
+  bool personal(DbRow v) =>
+      const {'life', 'disability', 'critical'}.contains(v['kind']);
+  return _saveForm(
+    context,
+    table: 'policies',
+    title: policy == null ? 'Add an insurance policy' : 'Edit ${policy.title}',
+    existing: policy?.row,
+    defaults: {
+      'kind': kind,
+      'member_id': member?.id,
+      'frequency': 'monthly',
+    },
+    validate: (v) => personal(v) && v['member_id'] == null
+        ? 'Choose who is insured.'
+        : null,
+    fields: [
+      Field('kind', 'Type', FieldType.choice,
+          required: true,
+          options: [for (final k in PolicyKind.values) (k.name, k.label)]),
+      const Field('label', 'Name (optional)', FieldType.text,
+          example: 'Term life through work'),
+      if (people.isNotEmpty)
+        Field('member_id', 'Insured person', FieldType.choice,
+            options: people, why: 'Not set for home or car cover.'),
+      const Field('coverage_cents', 'Coverage amount', FieldType.money,
+          empty: 0,
+          why:
+              'For disability, the monthly benefit. Coverage is not counted as money you have.'),
+      const Field('premium_cents', 'Premium each time', FieldType.money,
+          empty: 0),
+      Field('frequency', 'How often the premium is paid', FieldType.choice,
+          required: true,
+          empty: 'monthly',
+          options: [
+            for (final f in Frequency.values)
+              if (f != Frequency.custom) (f.name, f.label),
+          ]),
+      if (bills.isNotEmpty)
+        Field('recurring_id', 'Already entered as a bill', FieldType.choice,
+            options: bills,
+            why: 'Choose the bill so the premium is counted once.'),
+      if (accounts.isNotEmpty)
+        Field('account_id', 'Paid from', FieldType.choice, options: accounts),
+      if (assets.isNotEmpty)
+        Field('asset_id', 'What is insured', FieldType.choice,
+            options: assets,
+            visible: (v) => v['kind'] == 'home' || v['kind'] == 'auto'),
+      const Field('renewal_date', 'Renewal date', FieldType.date),
+      const Field('expiry_date', 'Expiry date', FieldType.date,
+          why: 'Leave blank for cover that does not end.'),
+      Field('beneficiary', 'Beneficiary', FieldType.text, visible: personal),
+      const Field('notes', 'Notes (optional)', FieldType.text),
+    ],
+  );
+}
 
 /// Retirement and pension facts for one adult, and study plans for a child.
 Future<void> editAdviserProfile(BuildContext context, Member member) {

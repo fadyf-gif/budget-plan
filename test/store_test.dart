@@ -47,6 +47,11 @@ void main() {
       'kind': 'pretax',
       'amount_cents': 5000,
     });
+    // A person with records cannot be removed from underneath them.
+    await expectLater(s.delete('members', member), throwsStateError);
+    expect(s.data.members, hasLength(1));
+    await s.delete('incomes', income.id);
+    await s.delete('deductions', s.data.deductions.single.id);
     await s.delete('members', member);
     expect(s.data.members, isEmpty);
     expect(s.data.incomes, isEmpty);
@@ -92,8 +97,11 @@ void main() {
     expect(history.first.$2, 500000);
     expect(history.last.$2, 400000);
 
-    await s.delete('accounts', card);
-    expect(s.data.entries.any((e) => e.destinationId == card), isFalse);
+    await expectLater(s.delete('accounts', card), throwsStateError);
+    await s.archive('accounts', card);
+    expect(s.data.entries.any((e) => e.destinationId == card), isTrue);
+    expect(s.data.openAccounts.any((a) => a.id == card), isFalse);
+    expect(s.data.netWorthCents(), 400000);
     await s.close();
   });
 

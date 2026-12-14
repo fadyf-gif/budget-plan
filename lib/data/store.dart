@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import '../core/dates.dart';
-import '../core/iterable.dart';
 import '../engine/household.dart';
 import 'database.dart';
 import 'models.dart';
@@ -37,8 +36,9 @@ class Store extends ChangeNotifier {
         onUpgrade: (db, from, _) async {
           if (from == 1) {
             await migrateFromV1(db);
-          } else if (from == 2) {
-            await upgradeToVersion3(db);
+          } else {
+            if (from < 3) await upgradeToVersion3(db);
+            if (from < 4) await upgradeToVersion4(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -64,6 +64,8 @@ class Store extends ChangeNotifier {
       incomes: (await all('incomes')).map(Income.new).toList(),
       deductions: (await all('deductions')).map(Deduction.new).toList(),
       accounts: (await all('accounts')).map(Account.new).toList(),
+      accountOwners:
+          (await all('account_owners')).map(AccountOwner.new).toList(),
       recurring: (await all('recurring')).map(Recurring.new).toList(),
       budgets: (await all('budgets')).map(Budget.new).toList(),
       entries: (await all('entries', 'occurred_on DESC, id DESC'))
@@ -124,24 +126,49 @@ class Store extends ChangeNotifier {
     return id;
   }
 
+  /// Why [table] record [id] cannot be deleted without losing financial
+  /// history, or null when deleting it is safe.
+  String? deleteBlocker(String table, int id) {
+    if (table == 'accounts') {
+      final count = data.entries
+          .where((e) => e.accountId == id || e.destinationId == id)
+          .length;
+      if (count > 0) {
+        return 'It has $count transaction${count == 1 ? '' : 's'}. Archiving hides it and keeps that history.';
+      }
+    }
+    if (table == 'members') {
+      final kinds = [
+        if (data.allIncomes.any((i) => i.memberId == id)) 'income',
+        if (data.allDeductions.any((d) => d.memberId == id))
+          'payroll deductions',
+        if (data.accounts.any((a) => a.ownerId == id || a.beneficiaryId == id))
+          'accounts',
+        if (data.positions.any((p) => p.memberId == id) ||
+            data.tfsaMoves.any((m) => m.memberId == id) ||
+            data.respYears.any((r) => r.memberId == id))
+          'registered savings records',
+      ];
+      if (kinds.isNotEmpty) {
+        return 'Records are kept for this person: ${kinds.join(', ')}. Archiving keeps them.';
+      }
+    }
+    return null;
+  }
+
   Future<void> delete(String table, int id) async {
+    final blocker = deleteBlocker(table, id);
+    if (blocker != null) throw StateError(blocker);
     await _db.transaction((tx) async {
       // Record dependent rows removed by cascade so history stays complete.
       final children = <String, String>{
-        if (table == 'members') 'incomes': 'member_id = ?',
-        if (table == 'members') 'deductions': 'member_id = ?',
-        if (table == 'members') 'tax_positions': 'member_id = ?',
-        if (table == 'members') 'tfsa_moves': 'member_id = ?',
-        if (table == 'members') 'resp_years': 'member_id = ?',
-        if (table == 'members') 'policies': 'member_id = ?',
+        if (table == 'members') 'account_owners': 'member_id = ?',
+        if (table == 'accounts') 'account_owners': 'account_id = ?',
         if (table == 'accounts') 'mortgages': 'account_id = ?',
-        if (table == 'accounts')
-          'entries': 'account_id = ? OR destination_account_id = ?',
       };
       for (final child in children.entries) {
-        final args = List.filled('?'.allMatches(child.value).length, id);
-        for (final row
-            in await tx.query(child.key, where: child.value, whereArgs: args)) {
+        for (final row in await tx
+            .query(child.key, where: child.value, whereArgs: [id])) {
           await _log(tx, child.key, row['id']! as int, 'deleted', row, null);
         }
       }
@@ -153,11 +180,38 @@ class Store extends ChangeNotifier {
     await reload();
   }
 
-  /// Sets or clears the typical monthly amount for a spending category.
+  Future<void> archive(String table, int id, {bool archived = true}) =>
+      save(table, {'id': id, 'archived': archived ? 1 : 0});
+
+  /// Makes [memberIds] the joint owners of an account, besides its main owner.
+  Future<void> setJointOwners(int accountId, Iterable<int> memberIds) async {
+    final wanted = memberIds.toSet();
+    final owner = data.account(accountId)?.ownerId;
+    wanted.remove(owner);
+    await _db.transaction((tx) async {
+      final rows = await tx.query('account_owners',
+          where: 'account_id = ?', whereArgs: [accountId]);
+      for (final row in rows) {
+        if (!wanted.remove(row['member_id'])) {
+          await tx.delete('account_owners',
+              where: 'id = ?', whereArgs: [row['id']]);
+          await _log(
+              tx, 'account_owners', row['id']! as int, 'deleted', row, null);
+        }
+      }
+      for (final member in wanted) {
+        await _write(tx, 'account_owners',
+            {'account_id': accountId, 'member_id': member});
+      }
+    });
+    await reload();
+  }
+
+  /// Sets or clears the main monthly amount for a spending category. Named
+  /// estimates and estimates for one person are separate records.
   Future<void> setBudget(String category, int? monthlyCents,
       {bool isEstimate = true}) async {
-    final current =
-        data.budgets.where((b) => b.category == category).firstOrNull;
+    final current = data.mainBudget(category);
     if (monthlyCents == null) {
       if (current != null) await delete('budgets', current.id);
       return;
@@ -232,18 +286,23 @@ class Store extends ChangeNotifier {
         decoded['tables'] is! Map) {
       throw const FormatException('This file is not a Financial Planner backup.');
     }
-    // Version 2 backups simply have none of the newer tables.
+    // Older backups simply have none of the newer tables.
     final version = decoded['version'];
-    if (version != schemaVersion && version != 2) {
+    if (version is! int || version < 2 || version > schemaVersion) {
       throw const FormatException(
           'This backup was made by a different version of the app.');
     }
     final content = decoded['tables'] as Map;
-    const added = {
-      'mortgages', 'tax_positions', 'tfsa_moves', 'resp_years', 'policies',
+    const addedIn = {
+      'mortgages': 3,
+      'tax_positions': 3,
+      'tfsa_moves': 3,
+      'resp_years': 3,
+      'policies': 3,
+      'account_owners': 4,
     };
-    if (tables.any((t) =>
-        content[t] is! List && !(version == 2 && added.contains(t)))) {
+    if (tables.any(
+        (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {
       throw const FormatException('The backup is incomplete.');
     }
     await _db.transaction((tx) async {

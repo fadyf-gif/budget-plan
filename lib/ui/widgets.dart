@@ -185,6 +185,30 @@ class StatCard extends StatelessWidget {
       );
 }
 
+/// A filter box for a list of records.
+class SearchBox extends StatelessWidget {
+  const SearchBox({required this.onChanged, this.label = 'Search', super.key});
+
+  final ValueChanged<String> onChanged;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search), labelText: label),
+          onChanged: onChanged,
+        ),
+      );
+}
+
+/// True when any of [fields] contains [query], ignoring case.
+bool matches(String query, Iterable<String?> fields) =>
+    query.trim().isEmpty ||
+    fields.any((f) =>
+        f != null && f.toLowerCase().contains(query.trim().toLowerCase()));
+
 /// Explains what is missing and offers the way to fix it.
 class Missing extends StatelessWidget {
   const Missing(this.message, {this.actionLabel, this.onAction, super.key});

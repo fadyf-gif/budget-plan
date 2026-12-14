@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 3;
+const schemaVersion = 4;
 
 const tables = [
-  'members', 'incomes', 'deductions', 'accounts', 'recurring', 'budgets',
-  'entries', 'goals', 'mortgages', 'tax_positions', 'tfsa_moves', 'resp_years',
-  'policies', 'settings', 'audit_log',
+  'members', 'incomes', 'deductions', 'accounts', 'account_owners',
+  'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
+  'tfsa_moves', 'resp_years', 'policies', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -220,6 +220,92 @@ const _version3 = [
   )''',
 ];
 
+/// Version 4 allows any number of every kind of record. Columns and tables are
+/// added; `budgets` and `policies` are rebuilt because their constraints were
+/// too narrow, and every existing row is copied across unchanged.
+const _version4 = [
+  'ALTER TABLE members ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE deductions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE accounts ADD COLUMN secured_by_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN maturity_date TEXT',
+  'ALTER TABLE accounts ADD COLUMN notes TEXT',
+  'ALTER TABLE accounts ADD COLUMN make TEXT',
+  'ALTER TABLE accounts ADD COLUMN model TEXT',
+  'ALTER TABLE accounts ADD COLUMN model_year INTEGER',
+  'ALTER TABLE recurring ADD COLUMN debt_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN asset_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN member_id INTEGER REFERENCES members(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN notes TEXT',
+  'ALTER TABLE goals ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE goals ADD COLUMN notes TEXT',
+  'ALTER TABLE goals ADD COLUMN funding_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE goals ADD COLUMN saving_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  '''
+  CREATE TABLE account_owners (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(account_id, member_id)
+  )''',
+  '''
+  CREATE TABLE budgets_v4 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    monthly_cents INTEGER NOT NULL CHECK(monthly_cents >= 0),
+    is_estimate INTEGER NOT NULL DEFAULT 1,
+    name TEXT,
+    member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  'INSERT INTO budgets_v4 (id, category, monthly_cents, is_estimate) SELECT id, category, monthly_cents, is_estimate FROM budgets',
+  'DROP TABLE budgets',
+  'ALTER TABLE budgets_v4 RENAME TO budgets',
+  '''
+  CREATE TABLE policies_v4 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('life','disability','critical','home','auto','health','other')),
+    coverage_cents INTEGER NOT NULL DEFAULT 0 CHECK(coverage_cents >= 0),
+    label TEXT,
+    premium_cents INTEGER NOT NULL DEFAULT 0 CHECK(premium_cents >= 0),
+    frequency TEXT NOT NULL DEFAULT 'monthly',
+    renewal_date TEXT,
+    expiry_date TEXT,
+    beneficiary TEXT,
+    notes TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    asset_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    recurring_id INTEGER REFERENCES recurring(id) ON DELETE SET NULL,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  'INSERT INTO policies_v4 (id, member_id, kind, coverage_cents, label) SELECT id, member_id, kind, coverage_cents, label FROM policies',
+  'DROP TABLE policies',
+  'ALTER TABLE policies_v4 RENAME TO policies',
+  // Records with financial history are archived, never removed underneath it.
+  '''
+  CREATE TRIGGER keep_account_history BEFORE DELETE ON accounts
+  WHEN EXISTS (SELECT 1 FROM entries
+               WHERE account_id = OLD.id OR destination_account_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This account has transactions. Archive it instead.'); END''',
+  '''
+  CREATE TRIGGER keep_member_history BEFORE DELETE ON members
+  WHEN EXISTS (SELECT 1 FROM incomes WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM deductions WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM accounts WHERE owner_id = OLD.id OR beneficiary_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM tax_positions WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM tfsa_moves WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM resp_years WHERE member_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
+];
+
+Future<void> upgradeToVersion4(DatabaseExecutor db) async {
+  for (final statement in _version4) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion3(DatabaseExecutor db) async {
   for (final statement in _version3) {
     await db.execute(statement);
@@ -233,9 +319,15 @@ Future<void> createSchemaVersion2(DatabaseExecutor db) async {
   }
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+/// The third release's schema, kept for the same reason.
+Future<void> createSchemaVersion3(DatabaseExecutor db) async {
   await createSchemaVersion2(db);
   await upgradeToVersion3(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion3(db);
+  await upgradeToVersion4(db);
 }
 
 const _v1Kinds = {

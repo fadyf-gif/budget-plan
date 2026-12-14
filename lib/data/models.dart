@@ -67,6 +67,7 @@ class Member {
   int? get supportedById => _int(row['supported_by_id']);
   String get province => _str(row['province'], 'ON');
   int? get retirementAge => _int(row['retirement_age']);
+  bool get archived => _bool(row['archived']);
 }
 
 class Income {
@@ -93,6 +94,7 @@ class Income {
 
   /// A cautious yearly figure for income that varies.
   int? get lowCents => _int(row['low_cents']);
+  bool get archived => _bool(row['archived']);
 }
 
 class Deduction {
@@ -104,6 +106,7 @@ class Deduction {
   bool get pretax => _str(row['kind']) == 'pretax';
   int get amountCents => _int(row['amount_cents']) ?? 0;
   Frequency get frequency => Frequency.parse(_str(row['frequency']));
+  bool get archived => _bool(row['archived']);
 }
 
 enum AccountKind {
@@ -120,7 +123,8 @@ enum AccountKind {
   otherAsset('Other asset', false),
   creditCard('Credit card', true),
   lineOfCredit('Line of credit', true),
-  loan('Loan', true),
+  loan('Personal or car loan', true),
+  studentLoan('Student loan', true),
   mortgage('Mortgage balance', true),
   otherLiability('Other debt', true);
 
@@ -168,6 +172,14 @@ class Account {
   int? get rateBps => _int(row['rate_bps']);
   int? get minPaymentCents => _int(row['min_payment_cents']);
 
+  /// The property or vehicle this debt is secured against.
+  int? get securedById => _int(row['secured_by_id']);
+  DateTime? get maturityDate => parseDate(row['maturity_date'] as String?);
+  String get notes => _str(row['notes']);
+  String get make => _str(row['make']);
+  String get model => _str(row['model']);
+  int? get modelYear => _int(row['model_year']);
+
   /// What the money is invested in: xeqt, balanced, fixed or cash.
   String get holding => _str(row['holding']);
 
@@ -192,6 +204,16 @@ class Recurring {
   bool get variable => _bool(row['variable']);
   bool get paused => _bool(row['paused']);
   bool get archived => _bool(row['archived']);
+
+  /// The debt this payment pays down.
+  int? get debtAccountId => _int(row['debt_account_id']);
+
+  /// The property or vehicle this expense belongs to.
+  int? get assetId => _int(row['asset_id']);
+
+  /// Who is responsible; null when the household shares it.
+  int? get memberId => _int(row['member_id']);
+  String get notes => _str(row['notes']);
 
   int get annual => annualCents(amountCents, frequency, every: every, unit: unit);
 
@@ -224,6 +246,10 @@ class Budget {
   String get category => _str(row['category']);
   int get monthlyCents => _int(row['monthly_cents']) ?? 0;
   bool get isEstimate => _bool(row['is_estimate']);
+  String get name => _str(row['name']);
+  int? get memberId => _int(row['member_id']);
+  bool get archived => _bool(row['archived']);
+  String get title => name.isEmpty ? category : name;
 }
 
 class Entry {
@@ -269,6 +295,8 @@ class Goal {
   bool get essential => _bool(row['essential']);
   bool get canDelay => row['can_delay'] == null || _bool(row['can_delay']);
   bool get partialOk => _bool(row['partial_ok']);
+  bool get archived => _bool(row['archived']);
+  String get notes => _str(row['notes']);
 }
 
 class Mortgage {
@@ -348,14 +376,57 @@ class RespYear {
   int get clbCents => _int(row['clb_cents']) ?? 0;
 }
 
+enum PolicyKind {
+  life('Life insurance'),
+  disability('Disability (monthly benefit)'),
+  critical('Critical illness'),
+  home('Home insurance'),
+  auto('Auto insurance'),
+  health('Health and dental'),
+  other('Other insurance');
+
+  const PolicyKind(this.label);
+  final String label;
+}
+
+/// One insurance policy. Its coverage is protection, never an asset.
 class Policy {
   Policy(this.row);
   final DbRow row;
   int get id => row['id']! as int;
-  int get memberId => row['member_id']! as int;
 
-  /// life, disability (yearly benefit) or critical.
+  /// The insured person; null for household policies such as home insurance.
+  int? get memberId => _int(row['member_id']);
+
+  /// life, disability (yearly benefit), critical, home, auto, health or other.
   String get kind => _str(row['kind']);
+  PolicyKind get type => PolicyKind.values.firstWhere((k) => k.name == kind,
+      orElse: () => PolicyKind.other);
   int get coverageCents => _int(row['coverage_cents']) ?? 0;
   String get label => _str(row['label']);
+  String get title => label.isEmpty ? type.label : label;
+  int get premiumCents => _int(row['premium_cents']) ?? 0;
+  Frequency get frequency => Frequency.parse(_str(row['frequency']));
+  DateTime? get renewalDate => parseDate(row['renewal_date'] as String?);
+  DateTime? get expiryDate => parseDate(row['expiry_date'] as String?);
+  String get beneficiary => _str(row['beneficiary']);
+  String get notes => _str(row['notes']);
+  int? get accountId => _int(row['account_id']);
+  int? get assetId => _int(row['asset_id']);
+
+  /// The recurring bill that already records this premium, if any.
+  int? get recurringId => _int(row['recurring_id']);
+  bool get archived => _bool(row['archived']);
+  int get annualPremiumCents => annualCents(premiumCents, frequency);
+  bool expiredOn(DateTime day) =>
+      expiryDate != null && expiryDate!.isBefore(day);
+}
+
+/// A joint owner of an account, besides its main owner.
+class AccountOwner {
+  AccountOwner(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get accountId => row['account_id']! as int;
+  int get memberId => row['member_id']! as int;
 }

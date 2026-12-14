@@ -74,7 +74,8 @@ List<ProtectionNeed> protectionNeeds(Planning p) {
     final net = pay.netCents;
     if (net == null || net <= 0) continue;
     int cover(String kind) => p.data.policies
-        .where((x) => x.memberId == m.id && x.kind == kind)
+        .where((x) =>
+            x.memberId == m.id && x.kind == kind && !x.expiredOn(p.today))
         .fold(0, (s, x) => s + x.coverageCents);
     final replacement = net * incomeReplacementPct ~/ 100 * years;
     final lines = <(String, int)>[

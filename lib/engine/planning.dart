@@ -208,22 +208,15 @@ class Planning {
     var mortgage = 0;
     var debt = 0;
     var other = 0;
-    var hasMortgageBill = false;
-    for (final r in data.activeRecurring(today)) {
-      if (r.category == 'Mortgage') {
-        hasMortgageBill = true;
-        mortgage += r.annual;
-      } else if (debtCategories.contains(r.category)) {
-        debt += r.annual;
-      } else if (essentialFixed.contains(r.category)) {
-        essential += r.annual;
+    for (final o in data.obligations(today)) {
+      if (o.category == 'Mortgage') {
+        mortgage += o.annualCents;
+      } else if (debtCategories.contains(o.category)) {
+        debt += o.annualCents;
+      } else if (essentialFixed.contains(o.category)) {
+        essential += o.annualCents;
       } else {
-        other += r.annual;
-      }
-    }
-    if (!hasMortgageBill) {
-      for (final (a, m) in data.openMortgages) {
-        mortgage += annualMortgagePayment(m, data.balanceOf(a));
+        other += o.annualCents;
       }
     }
     essential ~/= 12;
@@ -235,16 +228,6 @@ class Planning {
         essential += b.monthlyCents;
       } else {
         other += b.monthlyCents;
-      }
-    }
-    // Minimum payments recorded on debts, when no bill covers them.
-    if (debt == 0) {
-      for (final a in data.openAccounts) {
-        if (a.kind.isLiability &&
-            a.kind != AccountKind.mortgage &&
-            data.balanceOf(a) > 0) {
-          debt += a.minPaymentCents ?? 0;
-        }
       }
     }
     return Spending(

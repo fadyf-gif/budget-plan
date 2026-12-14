@@ -90,23 +90,42 @@ class CashFlow {
   int get unallocatedCents => surplusCents - savingsCents;
 }
 
+/// A regular payment the household is committed to, however it was recorded.
+class Obligation {
+  const Obligation(this.name, this.category, this.annualCents, this.source);
+  final String name;
+  final String category;
+  final int annualCents;
+
+  /// bill, premium, mortgage or minimum.
+  final String source;
+}
+
+const debtPaymentCategories = {'Car payments', 'Loan payments', 'Credit cards'};
+
 class HouseholdData {
   HouseholdData({
     required this.settings,
-    required this.members,
-    required this.incomes,
-    required this.deductions,
+    required List<Member> members,
+    required List<Income> incomes,
+    required List<Deduction> deductions,
     required this.accounts,
     required this.recurring,
-    required this.budgets,
+    required List<Budget> budgets,
     required this.entries,
-    required this.goals,
+    required List<Goal> goals,
+    this.accountOwners = const [],
     this.mortgages = const [],
     this.positions = const [],
     this.tfsaMoves = const [],
     this.respYears = const [],
-    this.policies = const [],
-  });
+    List<Policy> policies = const [],
+  })  : allMembers = members,
+        allIncomes = incomes,
+        allDeductions = deductions,
+        allBudgets = budgets,
+        allGoals = goals,
+        allPolicies = policies;
 
   factory HouseholdData.empty() => HouseholdData(
         settings: const {},
@@ -121,19 +140,64 @@ class HouseholdData {
       );
 
   final Map<String, String> settings;
-  final List<Member> members;
-  final List<Income> incomes;
-  final List<Deduction> deductions;
   final List<Account> accounts;
+  final List<AccountOwner> accountOwners;
   final List<Recurring> recurring;
-  final List<Budget> budgets;
   final List<Entry> entries;
-  final List<Goal> goals;
   final List<Mortgage> mortgages;
   final List<TaxPosition> positions;
   final List<TfsaMove> tfsaMoves;
   final List<RespYear> respYears;
-  final List<Policy> policies;
+
+  /// Everything stored, archived records included.
+  final List<Member> allMembers;
+  final List<Income> allIncomes;
+  final List<Deduction> allDeductions;
+  final List<Budget> allBudgets;
+  final List<Goal> allGoals;
+  final List<Policy> allPolicies;
+
+  /// The records that count: archived ones are left out of every calculation.
+  late final List<Member> members =
+      allMembers.where((m) => !m.archived).toList();
+  late final Set<int> _activeIds = {for (final m in members) m.id};
+  late final List<Income> incomes = allIncomes
+      .where((i) => !i.archived && _activeIds.contains(i.memberId))
+      .toList();
+  late final List<Deduction> deductions = allDeductions
+      .where((d) => !d.archived && _activeIds.contains(d.memberId))
+      .toList();
+  late final List<Budget> budgets =
+      allBudgets.where((b) => !b.archived).toList();
+  late final List<Goal> goals = allGoals.where((g) => !g.archived).toList();
+  late final List<Policy> policies =
+      allPolicies.where((p) => !p.archived).toList();
+
+  /// The estimate the category's "Set amount" control edits.
+  Budget? mainBudget(String category) => budgets
+      .where((b) =>
+          b.category == category && b.name.isEmpty && b.memberId == null)
+      .firstOrNull;
+
+  /// The main owner followed by any joint owners.
+  List<Member> ownersOf(Account account) => [
+        if (member(account.ownerId) case final m?) m,
+        for (final link in accountOwners)
+          if (link.accountId == account.id && link.memberId != account.ownerId)
+            if (member(link.memberId) case final m?) m,
+      ];
+
+  /// Debts secured against a property or vehicle.
+  List<Account> debtsSecuredBy(int assetId) => [
+        for (final a in openAccounts)
+          if (a.kind.isLiability && a.securedById == assetId) a,
+      ];
+
+  /// An asset's value less the debts secured against it. Those debts are the
+  /// same records counted in liabilities, so nothing is subtracted twice from
+  /// net worth.
+  int equityOf(Account asset) => debtsSecuredBy(asset.id)
+      .fold(balanceOf(asset), (s, d) => s - balanceOf(d));
 
   int? intSetting(String key) => int.tryParse(settings[key] ?? '');
 
@@ -156,7 +220,8 @@ class HouseholdData {
   String get name => settings['household_name'] ?? 'Your household';
   bool get onboarded => settings['onboarded'] == '1';
 
-  Member? member(int? id) => members.where((m) => m.id == id).firstOrNull;
+  /// Looks a person up even when archived, so history keeps its names.
+  Member? member(int? id) => allMembers.where((m) => m.id == id).firstOrNull;
   Account? account(int? id) => accounts.where((a) => a.id == id).firstOrNull;
 
   List<Member> get earners => members
@@ -397,14 +462,8 @@ class HouseholdData {
         net += p.netCents!;
       }
     }
-    var fixed = activeRecurring(today).fold<int>(0, (s, r) => s + r.annual);
-    // A mortgage described in detail counts once, unless it is already
-    // entered as a recurring payment.
-    if (!activeRecurring(today).any((r) => r.category == 'Mortgage')) {
-      for (final (a, m) in openMortgages) {
-        fixed += annualMortgagePayment(m, balanceOf(a));
-      }
-    }
+    final fixed =
+        obligations(today).fold<int>(0, (s, o) => s + o.annualCents);
     final variable = budgets.fold<int>(0, (s, b) => s + b.monthlyCents);
     final savings = openAccounts
         .where((a) => !(a.viaPayroll && a.kind == AccountKind.rrsp))
@@ -420,11 +479,84 @@ class HouseholdData {
     );
   }
 
-  /// Planned monthly spending by category (recurring plus estimates).
+  /// Every committed payment, each counted once. Cash flow, spending by
+  /// category and the adviser all read this list.
+  ///
+  /// * Active recurring bills.
+  /// * Insurance premiums that no bill already records.
+  /// * For each debt still owed: nothing if a bill pays it, otherwise the
+  ///   mortgage payment or the minimum payment recorded on the debt.
+  ///
+  /// A bill linked to a debt covers that debt. A mortgage or debt bill with no
+  /// link covers one otherwise uncovered debt of its kind.
+  List<Obligation> obligations(DateTime today) {
+    final bills = activeRecurring(today).toList();
+    final result = [
+      for (final r in bills) Obligation(r.name, r.category, r.annual, 'bill'),
+    ];
+    final billIds = {for (final r in recurring) r.id};
+    for (final p in policies) {
+      if (p.premiumCents <= 0 ||
+          p.expiredOn(today) ||
+          billIds.contains(p.recurringId)) {
+        continue;
+      }
+      result.add(Obligation(
+          p.title, 'Insurance', p.annualPremiumCents, 'premium'));
+    }
+
+    final owed = [
+      for (final a in openAccounts)
+        if (a.kind.isLiability && balanceOf(a) > 0) a,
+    ];
+    final linked = {for (final r in bills) r.debtAccountId};
+    final uncovered = owed.where((a) => !linked.contains(a.id)).toList();
+    void cover(Recurring bill, bool Function(Account) preferred,
+        bool Function(Account) allowed) {
+      final match = uncovered.where((a) => preferred(a) && allowed(a)).firstOrNull ??
+          uncovered.where(allowed).firstOrNull;
+      if (match != null) uncovered.remove(match);
+    }
+
+    for (final r in bills.where((r) => r.debtAccountId == null)) {
+      if (r.category == 'Mortgage') {
+        cover(r, (a) => true, (a) => a.kind == AccountKind.mortgage);
+      } else if (debtPaymentCategories.contains(r.category)) {
+        cover(
+            r,
+            (a) => switch (r.category) {
+                  'Credit cards' => a.kind == AccountKind.creditCard,
+                  'Car payments' =>
+                    account(a.securedById)?.kind == AccountKind.vehicle,
+                  _ => a.kind == AccountKind.loan,
+                },
+            (a) => a.kind != AccountKind.mortgage);
+      }
+    }
+
+    for (final a in uncovered) {
+      if (a.kind == AccountKind.mortgage) {
+        final profile = mortgages.where((m) => m.accountId == a.id).firstOrNull;
+        if (profile != null) {
+          result.add(Obligation(a.name, 'Mortgage',
+              annualMortgagePayment(profile, balanceOf(a)), 'mortgage'));
+        }
+      } else if ((a.minPaymentCents ?? 0) > 0) {
+        result.add(Obligation(
+            a.name,
+            a.kind == AccountKind.creditCard ? 'Credit cards' : 'Loan payments',
+            a.minPaymentCents! * 12,
+            'minimum'));
+      }
+    }
+    return result;
+  }
+
+  /// Planned monthly spending by category (commitments plus estimates).
   Map<String, int> plannedByCategory(DateTime today) {
     final annual = <String, int>{};
-    for (final r in activeRecurring(today)) {
-      annual[r.category] = (annual[r.category] ?? 0) + r.annual;
+    for (final o in obligations(today)) {
+      annual[o.category] = (annual[o.category] ?? 0) + o.annualCents;
     }
     final result = {
       for (final e in annual.entries) e.key: monthlyFromAnnual(e.value),

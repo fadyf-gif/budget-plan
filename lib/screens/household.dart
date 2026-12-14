@@ -23,14 +23,32 @@ Future<void> renameHousehold(BuildContext context) async {
   }
 }
 
-class HouseholdPage extends StatelessWidget {
+class HouseholdPage extends StatefulWidget {
   const HouseholdPage({super.key});
+
+  @override
+  State<HouseholdPage> createState() => _HouseholdPageState();
+}
+
+class _HouseholdPageState extends State<HouseholdPage> {
+  String _search = '';
 
   @override
   Widget build(BuildContext context) {
     final store = AppScope.store(context);
     final data = store.data;
     final year = store.today.year;
+    final shown = data.members
+        .where((m) => matches(_search, [
+              m.name,
+              m.role.label,
+              for (final i in data.incomes)
+                if (i.memberId == m.id) i.label,
+            ]))
+        .toList();
+    final archived = data.allMembers.where((m) => m.archived).toList();
+    final pays = data.pay(year);
+    final flow = data.cashFlow(store.today);
     return PageBody(
       title: 'Household and income',
       subtitle: data.name,
@@ -55,13 +73,59 @@ class HouseholdPage extends StatelessWidget {
               onAction: () => editMember(context),
             ),
           ),
+        if (data.members.isNotEmpty) ...[
+          ResponsiveGrid(
+            minWidth: 165,
+            children: [
+              StatCard(label: 'Members', value: '${data.members.length}'),
+              StatCard(
+                  label: 'Gross income a year',
+                  value:
+                      money(pays.fold<int>(0, (s, p) => s + p.grossCents))),
+              StatCard(
+                  label: 'Take-home a month',
+                  value: flow.incomeComplete
+                      ? money(flow.netMonthlyCents)
+                      : 'Incomplete'),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (data.members.length > 1)
+          SearchBox(onChanged: (v) => setState(() => _search = v)),
         ResponsiveGrid(
           minWidth: 420,
           maxColumns: 2,
           children: [
-            for (final m in data.members) MemberCard(m, year),
+            for (final m in shown) MemberCard(m, year, key: ValueKey(m.id)),
           ],
         ),
+        if (archived.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Panel(
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('Archived people (${archived.length})'),
+                children: [
+                  for (final m in archived)
+                    RecordTile(
+                      title: m.name,
+                      tags: const ['Archived'],
+                      onEdit: () => editMember(context, member: m),
+                      onDelete: () => deleteRecord(
+                          context, 'members', m.id, m.name),
+                      menu: {
+                        'Restore': () =>
+                            setArchived(context, 'members', m.id, false),
+                        'History': () => showHistory(
+                            context, 'members', m.id, m.name),
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -78,6 +142,12 @@ class MemberCard extends StatelessWidget {
     final incomes = data.incomes.where((i) => i.memberId == member.id).toList();
     final deductions =
         data.deductions.where((d) => d.memberId == member.id).toList();
+    final oldIncomes = data.allIncomes
+        .where((i) => i.memberId == member.id && i.archived)
+        .toList();
+    final oldDeductions = data.allDeductions
+        .where((d) => d.memberId == member.id && d.archived)
+        .toList();
     final earner = data.earners.any((m) => m.id == member.id);
     final MemberPay? pay = earner ? data.payFor(member, year) : null;
     final supporter = data.member(member.supportedById);
@@ -93,11 +163,11 @@ class MemberCard extends StatelessWidget {
               if (supporter != null) 'Supported by ${supporter.name}',
             ].join(' · '),
             onEdit: () => editMember(context, member: member),
-            onDelete: () => deleteRecord(
-                context, 'members', member.id, member.name,
-                consequence:
-                    'Their income and deductions are deleted too. Their accounts stay, without an owner.'),
+            onDelete: () =>
+                deleteRecord(context, 'members', member.id, member.name),
             menu: {
+              'Archive': () =>
+                  setArchived(context, 'members', member.id, true),
               'History': () =>
                   showHistory(context, 'members', member.id, member.name),
             },
@@ -157,6 +227,8 @@ class MemberCard extends StatelessWidget {
               onDelete: () =>
                   deleteRecord(context, 'incomes', i.id, i.label),
               menu: {
+                'Archive': () =>
+                    setArchived(context, 'incomes', i.id, true),
                 'History': () =>
                     showHistory(context, 'incomes', i.id, i.label),
               },
@@ -170,9 +242,44 @@ class MemberCard extends StatelessWidget {
               onDelete: () =>
                   deleteRecord(context, 'deductions', d.id, d.label),
               menu: {
+                'Archive': () =>
+                    setArchived(context, 'deductions', d.id, true),
                 'History': () =>
                     showHistory(context, 'deductions', d.id, d.label),
               },
+            ),
+          if (oldIncomes.isNotEmpty || oldDeductions.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text(
+                  'Archived income and deductions (${oldIncomes.length + oldDeductions.length})'),
+              children: [
+                for (final i in oldIncomes)
+                  RecordTile(
+                    title: i.label,
+                    tags: const ['Archived'],
+                    onEdit: () => editIncome(context, member, income: i),
+                    onDelete: () =>
+                        deleteRecord(context, 'incomes', i.id, i.label),
+                    menu: {
+                      'Restore': () =>
+                          setArchived(context, 'incomes', i.id, false),
+                    },
+                  ),
+                for (final d in oldDeductions)
+                  RecordTile(
+                    title: d.label,
+                    tags: const ['Archived'],
+                    onEdit: () =>
+                        editDeduction(context, member, deduction: d),
+                    onDelete: () =>
+                        deleteRecord(context, 'deductions', d.id, d.label),
+                    menu: {
+                      'Restore': () =>
+                          setArchived(context, 'deductions', d.id, false),
+                    },
+                  ),
+              ],
             ),
           Wrap(
             spacing: 8,

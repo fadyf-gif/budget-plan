@@ -5,10 +5,11 @@ import '../core/money.dart';
 import '../data/models.dart';
 import 'widgets.dart';
 
-enum FieldType { text, money, decimal, whole, date, choice, toggle }
+enum FieldType { text, money, decimal, whole, date, choice, toggle, many }
 
 /// One question in a record form. Values use the database representation:
-/// cents, hundredths, `yyyy-MM-dd` and 0/1.
+/// cents, hundredths, `yyyy-MM-dd` and 0/1. A [FieldType.many] answer is the
+/// list of chosen option values.
 class Field {
   const Field(
     this.key,
@@ -188,6 +189,24 @@ class _RecordFormState extends State<_RecordForm> {
           subtitle: f.why == null ? null : Text(f.why!),
           value: _values[f.key] == 1,
           onChanged: (v) => setState(() => _values[f.key] = v ? 1 : 0),
+        );
+      case FieldType.many:
+        final chosen = [...(_values[f.key] as List? ?? const [])];
+        return InputDecorator(
+          decoration: decoration,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final (value, label) in f.options)
+                FilterChip(
+                  label: Text(label),
+                  selected: chosen.contains(value),
+                  onSelected: (on) => setState(() => _values[f.key] =
+                      on ? [...chosen, value] : (chosen..remove(value))),
+                ),
+            ],
+          ),
         );
       case FieldType.choice:
         final known = f.options.any((o) => o.$1 == _values[f.key]);

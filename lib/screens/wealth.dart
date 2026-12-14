@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/dates.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/registered.dart';
@@ -17,13 +18,24 @@ class WealthPage extends StatefulWidget {
 
 class _WealthPageState extends State<WealthPage> {
   bool _archived = false;
+  String _search = '';
 
   @override
   Widget build(BuildContext context) {
     final store = AppScope.store(context);
     final data = store.data;
-    final visible =
-        data.accounts.where((a) => _archived || !a.archived).toList();
+    final visible = data.accounts
+        .where((a) =>
+            (_archived || !a.archived) &&
+            matches(_search, [
+              a.name,
+              a.kind.label,
+              a.make,
+              a.model,
+              a.notes,
+              for (final m in data.ownersOf(a)) m.name,
+            ]))
+        .toList();
     final table = TaxTable.forYear(store.today.year);
     Widget group(String title, bool Function(AccountKind) match, String empty,
         AccountKind kind) {
@@ -45,7 +57,10 @@ class _WealthPageState extends State<WealthPage> {
               ),
             ]),
           ),
-          if (list.isEmpty) Panel(child: Missing(empty)),
+          if (list.isEmpty)
+            Panel(
+                child: Missing(
+                    _search.isEmpty ? empty : 'Nothing matches that search.')),
           ResponsiveGrid(
             minWidth: 360,
             children: [for (final a in list) AccountCard(a)],
@@ -77,6 +92,10 @@ class _WealthPageState extends State<WealthPage> {
                 value: money(data.registeredCents)),
           ],
         ),
+        if (data.accounts.length > 1) ...[
+          const SizedBox(height: 8),
+          SearchBox(onChanged: (v) => setState(() => _search = v)),
+        ],
         group(
             'Registered savings',
             (k) => k.isRegistered,
@@ -110,8 +129,17 @@ class AccountCard extends StatelessWidget {
     final data = store.data;
     final a = account;
     final balance = data.balanceOf(a);
-    final owner = data.member(a.ownerId);
+    final owners = data.ownersOf(a);
     final beneficiary = data.member(a.beneficiaryId);
+    final secured = data.account(a.securedById);
+    final loans = data.debtsSecuredBy(a.id);
+    final physical =
+        a.kind == AccountKind.property || a.kind == AccountKind.vehicle;
+    final described = [
+      if (a.modelYear != null) '${a.modelYear}',
+      a.make,
+      a.model,
+    ].where((s) => s.isNotEmpty).join(' ');
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,9 +148,15 @@ class AccountCard extends StatelessWidget {
             title: a.name,
             tags: [a.kind.label, if (a.archived) 'Archived'],
             subtitle: [
-              if (owner != null) 'Owner: ${owner.name}',
+              if (described.isNotEmpty) described,
+              if (owners.isNotEmpty)
+                '${owners.length == 1 ? 'Owner' : 'Owners'}: ${owners.map((m) => m.name).join(', ')}',
               if (beneficiary != null) 'For: ${beneficiary.name}',
+              if (secured != null) 'Secured on ${secured.name}',
+              if (a.maturityDate != null)
+                'Matures ${niceDate(a.maturityDate!)}',
               if (a.allocation.isNotEmpty) a.allocation,
+              if (a.notes.isNotEmpty) a.notes,
             ].join(' · '),
             amount: '${a.kind.isLiability ? 'Owed ' : ''}${exactMoney(balance)}',
             onEdit: () => editAccount(context, account: a),
@@ -144,6 +178,17 @@ class AccountCard extends StatelessWidget {
             ),
           ),
           if (a.kind.isInvestment && !a.archived) ..._investment(context),
+          if (physical && loans.isNotEmpty) ...[
+            const Divider(),
+            for (final d in loans) ...[
+              Fact('Owed: ${d.name}', money(data.balanceOf(d))),
+              if (d.minPaymentCents != null)
+                Fact('Monthly payment', exactMoney(d.minPaymentCents!)),
+              if (d.rateBps != null)
+                Fact('Interest rate', '${d.rateBps! / 100}%'),
+            ],
+            Fact('Equity', money(data.equityOf(a)), strong: true),
+          ],
         ],
       ),
     );

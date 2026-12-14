@@ -5,7 +5,6 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
-import '../core/iterable.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/schedule.dart';
@@ -79,10 +78,23 @@ Future<int?> _edit(
   return id;
 }
 
+/// Deletes after confirmation. A record with financial history is offered
+/// for archiving instead, so nothing is lost underneath it.
 Future<void> deleteRecord(
     BuildContext context, String table, int id, String what,
     {String consequence = ''}) async {
   final store = AppScope.store(context);
+  final blocker = store.deleteBlocker(table, id);
+  if (blocker != null) {
+    final archive = await confirm(context,
+        title: 'Archive $what instead?',
+        message: blocker,
+        action: 'Archive');
+    if (archive && context.mounted) {
+      await trySave(context, () => store.archive(table, id));
+    }
+    return;
+  }
   final ok = await confirm(context,
       title: 'Delete $what?',
       message:
@@ -91,6 +103,13 @@ Future<void> deleteRecord(
   if (ok && context.mounted) {
     await trySave(context, () => store.delete(table, id));
   }
+}
+
+Future<void> setArchived(
+    BuildContext context, String table, int id, bool archived) async {
+  final store = AppScope.store(context);
+  await trySave(
+      context, () => store.archive(table, id, archived: archived));
 }
 
 Future<void> showHistory(
@@ -295,13 +314,36 @@ Future<int?> editDeduction(BuildContext context, Member member,
       ],
     );
 
+/// Kinds of debt that can be secured against a property or vehicle.
+const _securable = {
+  AccountKind.mortgage,
+  AccountKind.loan,
+  AccountKind.lineOfCredit,
+};
+
 Future<int?> editAccount(BuildContext context,
-    {Account? account, AccountKind kind = AccountKind.chequing, int? ownerId}) {
+    {Account? account,
+    AccountKind kind = AccountKind.chequing,
+    int? ownerId}) async {
   final store = AppScope.store(context);
   final data = store.data;
   final people = [for (final m in data.members) (m.id as Object, m.name)];
+  final assets = [
+    for (final a in data.openAccounts)
+      if ((a.kind == AccountKind.property || a.kind == AccountKind.vehicle) &&
+          a.id != account?.id)
+        (a.id as Object, a.name),
+  ];
   AccountKind of(DbRow v) => AccountKind.parse(v['kind']?.toString() ?? '');
   bool invest(DbRow v) => of(v).isInvestment;
+  bool debt(DbRow v) => of(v).isLiability;
+  bool vehicle(DbRow v) => of(v) == AccountKind.vehicle;
+
+  // A vehicle's loan is its own debt record, edited here for convenience.
+  // With more than one, each is edited under Debts.
+  final loans =
+      account == null ? <Account>[] : data.debtsSecuredBy(account.id);
+  final loan = loans.length == 1 ? loans.first : null;
 
   final initial = account == null
       ? <String, Object?>{
@@ -313,28 +355,20 @@ Future<int?> editAccount(BuildContext context,
       : <String, Object?>{
           ...account.row,
           'balance_now': data.balanceOf(account),
+          'joint_owner_ids': [
+            for (final m in data.ownersOf(account))
+              if (m.id != account.ownerId) m.id,
+          ],
+          'loan_balance_cents': loan == null ? null : data.balanceOf(loan),
+          'loan_payment_cents': loan?.minPaymentCents,
+          'loan_rate_bps': loan?.rateBps,
+          'loan_maturity': loan?.row['maturity_date'],
         };
 
-  return _edit(
+  final values = await showRecordForm(
     context,
-    table: 'accounts',
     title: account == null ? 'Add an account or debt' : 'Edit ${account.name}',
-    existing: account == null ? null : initial,
-    defaults: initial,
-    prepare: (v) {
-      final values = Map<String, Object?>.of(v);
-      // The balance box edits today's balance by shifting the opening figure,
-      // unless that would change nothing.
-      if (account != null) {
-        final wanted = values.remove('balance_now') as int? ?? 0;
-        values['opening_cents'] =
-            account.openingCents + wanted - data.balanceOf(account);
-        values['as_of'] = account.row['as_of'];
-      } else {
-        values['as_of'] = isoDate(store.today);
-      }
-      return values;
-    },
+    initial: initial,
     fields: [
       Field('kind', 'Type', FieldType.choice,
           required: true,
@@ -342,14 +376,14 @@ Future<int?> editAccount(BuildContext context,
       const Field('name', 'Name', FieldType.text,
           required: true, example: 'Joint chequing'),
       if (account == null)
-        Field('opening_cents', 'Current balance (or amount owed)',
+        Field('opening_cents', 'Current value (or amount owed)',
             FieldType.money,
             required: true,
             empty: 0,
             allowNegative: true,
             why: 'The starting point for net worth.')
       else
-        const Field('balance_now', 'Current balance (or amount owed)',
+        const Field('balance_now', 'Current value (or amount owed)',
             FieldType.money,
             required: true,
             empty: 0,
@@ -357,15 +391,39 @@ Future<int?> editAccount(BuildContext context,
             why:
                 'Correct a mistake here. To record a change over time, use Update balance.'),
       Field('owner_id', 'Owner', FieldType.choice,
-          options: people, why: 'Whose account this is.'),
+          options: people,
+          why: 'Leave as not set when the whole household shares it.'),
+      if (people.length > 1)
+        Field('joint_owner_ids', 'Joint owners', FieldType.many,
+            options: people,
+            empty: const <Object>[],
+            why: 'Registered accounts have one owner by law.',
+            visible: (v) => !of(v).isRegistered && v['owner_id'] != null),
       Field('beneficiary_id', 'Beneficiary', FieldType.choice,
           options: people,
           why: 'The child the RESP is for. Grants depend on their age.',
           visible: (v) => of(v) == AccountKind.resp),
+      Field('make', 'Make', FieldType.text, visible: vehicle),
+      Field('model', 'Model', FieldType.text, visible: vehicle),
+      Field('model_year', 'Model year', FieldType.whole,
+          min: 1950, max: 2100, visible: vehicle),
+      if (loans.length < 2) ...[
+        Field('loan_balance_cents', 'Loan balance owed on it', FieldType.money,
+            why:
+                'Kept as a debt of its own, so it is counted once. Leave blank if paid off.',
+            visible: vehicle),
+        Field('loan_payment_cents', 'Monthly loan payment', FieldType.money,
+            visible: vehicle),
+        Field('loan_rate_bps', 'Loan interest rate', FieldType.decimal,
+            suffix: '%', max: 10000, visible: vehicle),
+        Field('loan_maturity', 'Loan paid off by', FieldType.date,
+            visible: vehicle),
+      ],
       Field('contribution_cents', 'Regular contribution', FieldType.money,
           empty: 0,
           why: 'Leave blank if you are not adding money regularly.',
-          visible: (v) => !of(v).isLiability && of(v) != AccountKind.property && of(v) != AccountKind.vehicle),
+          visible: (v) =>
+              !debt(v) && of(v) != AccountKind.property && !vehicle(v)),
       Field('contribution_frequency', 'How often', FieldType.choice,
           required: true,
           empty: 'monthly',
@@ -411,18 +469,74 @@ Future<int?> editAccount(BuildContext context,
           suffix: '%',
           why: 'Decides how urgent repayment is.',
           max: 10000,
-          visible: (v) =>
-              of(v).isLiability && of(v) != AccountKind.mortgage),
+          visible: (v) => debt(v) && of(v) != AccountKind.mortgage),
       Field('min_payment_cents', 'Minimum monthly payment', FieldType.money,
           why: 'Used when no recurring bill covers it.',
-          visible: (v) =>
-              of(v).isLiability && of(v) != AccountKind.mortgage),
+          visible: (v) => debt(v) && of(v) != AccountKind.mortgage),
+      if (assets.isNotEmpty)
+        Field('secured_by_id', 'Secured against', FieldType.choice,
+            options: assets,
+            why:
+                'The home or vehicle this debt is for. Used to show its equity.',
+            visible: (v) => _securable.contains(of(v))),
+      Field('maturity_date', 'Paid off or matures by', FieldType.date,
+          visible: (v) => debt(v) && of(v) != AccountKind.creditCard),
       Field('allocation', 'Investment mix notes (optional)', FieldType.text,
           example: '60% stocks, 40% bonds', visible: invest),
       Field('opened_on', 'Date opened (optional)', FieldType.date,
           visible: (v) => of(v).isRegistered),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
+  if (values == null || !context.mounted) return null;
+
+  final row = Map<String, Object?>.of(values);
+  final joint = (row.remove('joint_owner_ids') as List? ?? const []).cast<int>();
+  final loanBalance = row.remove('loan_balance_cents') as int?;
+  final loanPayment = row.remove('loan_payment_cents') as int?;
+  final loanRate = row.remove('loan_rate_bps') as int?;
+  final loanMaturity = row.remove('loan_maturity') as String?;
+  // The balance box edits today's balance by shifting the opening figure.
+  if (account != null) {
+    final wanted = row.remove('balance_now') as int? ?? 0;
+    row['id'] = account.id;
+    row['opening_cents'] =
+        account.openingCents + wanted - data.balanceOf(account);
+  } else {
+    row['as_of'] = isoDate(store.today);
+  }
+
+  int? id;
+  await trySave(context, () async {
+    id = await store.save('accounts', row);
+    await store.setJointOwners(id!, joint);
+    if (of(row) != AccountKind.vehicle || loans.length > 1) return;
+    final terms = <String, Object?>{
+      'min_payment_cents': loanPayment,
+      'rate_bps': loanRate,
+      'maturity_date': loanMaturity,
+    };
+    if (loan != null) {
+      await store.save('accounts', {
+        'id': loan.id,
+        ...terms,
+        if (loanBalance != null)
+          'opening_cents':
+              loan.openingCents + loanBalance - data.balanceOf(loan),
+      });
+    } else if (loanBalance != null && loanBalance > 0) {
+      await store.save('accounts', {
+        ...terms,
+        'name': '${row['name']} loan',
+        'kind': AccountKind.loan.name,
+        'owner_id': row['owner_id'],
+        'opening_cents': loanBalance,
+        'as_of': isoDate(store.today),
+        'secured_by_id': id,
+      });
+    }
+  });
+  return id;
 }
 
 Future<void> updateBalance(BuildContext context, Account account) async {
@@ -445,13 +559,10 @@ Future<void> updateBalance(BuildContext context, Account account) async {
 
 Future<void> deleteAccount(BuildContext context, Account account) {
   final data = AppScope.store(context).data;
-  final count = data.entries
-      .where((e) => e.accountId == account.id || e.destinationId == account.id)
-      .length;
   return deleteRecord(context, 'accounts', account.id, account.name,
-      consequence: count == 0
-          ? ''
-          : 'Its $count transactions are deleted too, which changes other balances they moved money to or from. Archiving keeps them.');
+      consequence: data.mortgages.any((m) => m.accountId == account.id)
+          ? 'Its mortgage details are deleted too.'
+          : '');
 }
 
 Future<int?> editRecurring(BuildContext context,
@@ -459,6 +570,18 @@ Future<int?> editRecurring(BuildContext context,
   final store = AppScope.store(context);
   final accounts = [
     for (final a in store.data.openAccounts) (a.id as Object, a.name),
+  ];
+  final debts = [
+    for (final a in store.data.openAccounts)
+      if (a.kind.isLiability) (a.id as Object, a.name),
+  ];
+  final assets = [
+    for (final a in store.data.openAccounts)
+      if (a.kind == AccountKind.property || a.kind == AccountKind.vehicle)
+        (a.id as Object, a.name),
+  ];
+  final people = [
+    for (final m in store.data.members) (m.id as Object, m.name),
   ];
   return _edit(
     context,
@@ -511,17 +634,31 @@ Future<int?> editRecurring(BuildContext context,
           why: 'For loans and contracts that finish.'),
       if (accounts.isNotEmpty)
         Field('account_id', 'Paid from', FieldType.choice, options: accounts),
+      if (debts.isNotEmpty)
+        Field('debt_account_id', 'Which debt it pays', FieldType.choice,
+            options: debts,
+            why: 'Stops the same payment being counted twice.',
+            visible: (v) =>
+                v['category'] == 'Mortgage' ||
+                debtPaymentCategories.contains(v['category'])),
+      if (assets.isNotEmpty)
+        Field('asset_id', 'For which home or vehicle (optional)',
+            FieldType.choice,
+            options: assets),
+      if (people.isNotEmpty)
+        Field('member_id', 'Who is responsible', FieldType.choice,
+            options: people, why: 'Not set means the household shares it.'),
       const Field('variable', 'The amount changes from bill to bill',
           FieldType.toggle,
           empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
 }
 
 Future<void> editBudget(BuildContext context, String category) async {
   final store = AppScope.store(context);
-  final current =
-      store.data.budgets.where((b) => b.category == category).firstOrNull;
+  final current = store.data.mainBudget(category);
   final values = await showRecordForm(
     context,
     title: category,
@@ -546,6 +683,43 @@ Future<void> editBudget(BuildContext context, String category) async {
       context,
       () => store.setBudget(category, values['monthly_cents']! as int,
           isEstimate: values['is_estimate'] == 1));
+}
+
+/// A named estimate, or one person's share, beside the main category figure.
+Future<int?> editEstimate(BuildContext context,
+    {Budget? budget, String? category}) {
+  final data = AppScope.store(context).data;
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  return _edit(
+    context,
+    table: 'budgets',
+    title: budget == null ? 'Add an estimate' : 'Edit ${budget.title}',
+    existing: budget?.row,
+    defaults: {
+      'category': category ?? variableCategories.first,
+      'is_estimate': 1,
+    },
+    fields: [
+      Field('category', 'Category', FieldType.choice, required: true, options: [
+        for (final c in {
+          ...variableCategories,
+          if (budget != null) budget.category,
+        })
+          (c, c),
+      ]),
+      const Field('name', 'Name (optional)', FieldType.text,
+          example: 'School lunches',
+          why: 'Tells apart several amounts in one category.'),
+      const Field('monthly_cents', 'About how much a month?', FieldType.money,
+          required: true, empty: 0),
+      if (people.isNotEmpty)
+        Field('member_id', 'Who spends it', FieldType.choice,
+            options: people, why: 'Not set means the household.'),
+      const Field('is_estimate', 'This is an estimate', FieldType.toggle,
+          empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
+    ],
+  );
 }
 
 Future<void> editEntry(BuildContext context, {Entry? entry}) async {
@@ -706,6 +880,14 @@ Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
           why: isLong
               ? 'Drives the projection.'
               : 'Optional. Gives an expected completion date.'),
+      if (store.data.openAccounts.any((a) => !a.kind.isLiability))
+        Field('funding_account_id', 'Money comes from (optional)',
+            FieldType.choice,
+            options: [
+              for (final a in store.data.openAccounts)
+                if (a.kind.isCashLike) (a.id as Object, a.name),
+            ]),
+      const Field('notes', 'Notes (optional)', FieldType.text),
       if (!isLong)
         const Field('interest_bps', 'Interest rate (optional)',
             FieldType.decimal,

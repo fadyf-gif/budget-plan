@@ -241,17 +241,18 @@ class ProtectionView extends StatelessWidget {
                 for (final policy
                     in p.data.policies.where((x) => x.memberId == n.member.id))
                   RecordTile(
-                    title: '${policy.kind} insurance',
+                    title: policy.title,
+                    subtitle: policy.type.label,
                     amount: money(policy.coverageCents),
-                    onEdit: () =>
-                        editPolicy(context, n.member, policy: policy),
+                    onEdit: () => editPolicy(context,
+                        member: n.member, policy: policy),
                     onDelete: () => deleteRecord(
                         context, 'policies', policy.id, 'this policy'),
                   ),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    onPressed: () => editPolicy(context, n.member),
+                    onPressed: () => editPolicy(context, member: n.member),
                     icon: const Icon(Icons.add),
                     label: const Text('Add cover'),
                   ),
