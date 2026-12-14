@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/dates.dart';
 import '../../data/models.dart';
 import '../../engine/advisor.dart';
 import '../../core/iterable.dart';
@@ -14,6 +15,7 @@ import '../../engine/protection.dart';
 import '../../engine/registered_room.dart';
 import '../../ui/adviser_editors.dart';
 import '../../ui/editors.dart';
+import '../../ui/prompts.dart';
 import '../../ui/widgets.dart';
 import 'common.dart';
 
@@ -31,6 +33,7 @@ class TaxView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const RegisteredPrompts(),
         for (final m in adults) ...[_person(context, m), gap],
         if (refunds.isNotEmpty)
           Panel(
@@ -75,6 +78,10 @@ class TaxView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('RRSP', style: context.text.titleSmall),
+          if (record?.confirmedOn != null)
+            Text(
+                'CRA figures entered ${niceDate(record!.confirmedOn!)}.',
+                style: context.text.bodySmall),
           if (position == null)
             const Missing(
                 'Enter the deduction limit from the Notice of Assessment. Room is never assumed.')
@@ -90,8 +97,47 @@ class TaxView extends StatelessWidget {
                 strong: true),
             ..._scenarios(context, m, pay, position, record, tfsa.roomCents),
           ],
+          for (final move in p.data.rrspMoves
+              .where((x) => x.memberId == m.id)
+              .take(8))
+            RecordTile(
+              title: 'RRSP contribution',
+              subtitle: [
+                niceDate(move.date),
+                if (move.notes.isNotEmpty) move.notes,
+              ].join(' · '),
+              amount: exactMoney(move.amountCents),
+              onEdit: () => editRrspMove(context, m, move),
+              onDelete: () => deleteRecord(context, 'rrsp_moves', move.id,
+                  'this RRSP contribution'),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () => editRrspMove(context, m),
+              icon: const Icon(Icons.add),
+              label: const Text('RRSP contribution'),
+            ),
+          ),
           const Divider(height: 24),
           Text('TFSA', style: context.text.titleSmall),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pill(tfsa.roomCents == null
+                ? 'Room unknown'
+                : tfsa.confirmed
+                    ? 'From the CRA figure'
+                    : 'Estimated'),
+          ),
+          ...() {
+            final y = tfsaYear(p.year, moves);
+            return [
+              Fact('${p.year} annual limit', money(y.limit)),
+              Fact('Contributed this year', money(y.contributed)),
+              Fact('Withdrawn this year', money(y.withdrawn)),
+              Fact('Comes back as room in ${p.year + 1}', money(y.withdrawn)),
+            ];
+          }(),
           if (tfsa.roomCents != null)
             Fact('Room left', money(tfsa.roomCents!), strong: true),
           Text(tfsa.basis, style: context.text.bodySmall),

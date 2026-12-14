@@ -427,6 +427,7 @@ class Planning {
         .where((a) => a.ownerId == m.id && a.kind == AccountKind.rrsp)
         .fold<int>(0, (s, a) => s + a.annualContributionCents);
     return rrspPosition(data.position(m.id, year),
+        recordedCents: data.rrspRecorded(m.id, year),
         scheduledCents: math.min(
             scheduled,
             data.position(m.id, year)?.rrspContributedCents ?? scheduled));

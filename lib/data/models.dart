@@ -446,6 +446,24 @@ class TaxPosition {
   /// TFSA room on January 1 of [year] according to the CRA.
   int? get tfsaRoomCents => _int(row['tfsa_room_cents']);
   bool get tfsaHistoryComplete => _bool(row['tfsa_history_complete']);
+
+  /// When these figures were last entered from CRA documents.
+  DateTime? get confirmedOn => parseDate(row['confirmed_on'] as String?);
+
+  /// The deduction actually claimed on this year's return.
+  int? get rrspDeductedCents => _int(row['rrsp_deducted_cents']);
+}
+
+/// One RRSP contribution.
+class RrspMove {
+  RrspMove(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  DateTime get date =>
+      parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  int get amountCents => _int(row['amount_cents']) ?? 0;
+  String get notes => _str(row['notes']);
 }
 
 class TfsaMove {

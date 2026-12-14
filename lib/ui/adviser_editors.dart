@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../core/dates.dart';
 import '../core/iterable.dart';
 import '../data/models.dart';
+import '../core/money.dart';
+import '../engine/payroll.dart';
+import '../engine/registered_room.dart';
 import '../engine/schedule.dart';
 import 'editors.dart';
 import 'forms.dart';
@@ -100,16 +103,21 @@ Future<void> editMortgage(BuildContext context, Account account) {
   );
 }
 
-Future<void> editTaxPosition(BuildContext context, Member member) {
+Future<void> editTaxPosition(BuildContext from, Member member) async {
+  // The reminder that opened this disappears once saved, so dialogs that
+  // follow need a context that stays.
+  final context = Navigator.of(from, rootNavigator: true).context;
   final store = AppScope.store(context);
+  final data = store.data;
   final year = store.today.year;
-  final current = store.data.position(member.id, year);
-  return _saveForm(
+  final current = data.position(member.id, year);
+  final carried = carriedInto(data.position(member.id, year - 1),
+      recordedCents: data.rrspRecorded(member.id, year - 1));
+  final values = await showRecordForm(
     context,
-    table: 'tax_positions',
     title: '${member.name}: RRSP and TFSA, $year',
-    existing: current?.row,
-    extra: {'member_id': member.id, 'year': year},
+    initial: current?.row ??
+        {if (carried != null) 'rrsp_undeducted_cents': carried},
     intro:
         'RRSP figures are on the latest Notice of Assessment. TFSA room is in CRA My Account. Leave anything unknown blank.',
     fields: const [
@@ -137,6 +145,149 @@ Future<void> editTaxPosition(BuildContext context, Member member) {
           empty: 0,
           why:
               'Only needed without a CRA figure. Assumes you lived in Canada every year since 18.'),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  final saved = await trySave(
+      context,
+      () => store.save('tax_positions', {
+            if (current != null) 'id': current.id,
+            ...values,
+            'member_id': member.id,
+            'year': year,
+            'confirmed_on': isoDate(store.today),
+          }));
+  if (saved && context.mounted) await _reviewYear(context, member);
+}
+
+/// Shows what the new figures mean and asks before the plan follows them.
+Future<void> _reviewYear(BuildContext context, Member member) async {
+  final store = AppScope.store(context);
+  final data = store.data;
+  final year = store.today.year;
+  final record = data.position(member.id, year);
+  final position = rrspPosition(record,
+      recordedCents: data.rrspRecorded(member.id, year));
+  final tfsa = tfsaRoom(
+      year: year,
+      moves: data.tfsaMoves.where((x) => x.memberId == member.id),
+      positions: data.positions.where((x) => x.memberId == member.id),
+      birthYear: member.birthYear);
+  if (position == null && tfsa.roomCents == null) return;
+  final input = data.payFor(member, year).input;
+  final lines = <String>[
+    if (position != null) ...[
+      'RRSP room left: ${formatMoney(position.roomCents)}. Contributions use room even when the deduction waits.',
+      'Deduction planned: ${formatMoney(position.claimCents)}; carried forward: ${formatMoney(position.carryForwardCents)}.',
+      if (input != null && position.claimCents > 0)
+        'Estimated tax saved by deducting it now: ${formatMoney(rrspSaving(input, position.claimCents, year))} (about ${marginalRateBps(input, year) / 100}% on the next dollar).',
+      if (input != null &&
+          position.claimCents > 0 &&
+          record?.nextIncomeCents != null)
+        'Waiting until ${year + 1}: about ${formatMoney(rrspSaving(PayInput(employmentCents: record!.nextIncomeCents!), position.claimCents, year + 1))}.',
+    ],
+    if (tfsa.roomCents != null)
+      'TFSA room left: ${formatMoney(tfsa.roomCents!)}.',
+  ];
+  final apply = await confirm(context,
+      title: 'Update the $year plan with these figures?',
+      message:
+          '${lines.join('\n\n')}\n\nUpdating sets the room on ${member.name}\'s RRSP and TFSA accounts, which warns when planned saving exceeds it.',
+      action: 'Update plan');
+  if (!apply || !context.mounted) return;
+  await trySave(context, () async {
+    for (final a in data.openAccounts.where((a) => a.ownerId == member.id)) {
+      final room = a.kind == AccountKind.rrsp
+          ? position?.roomCents
+          : a.kind == AccountKind.tfsa
+              ? tfsa.roomCents
+              : null;
+      if (room != null) {
+        await store.save(
+            'accounts', {'id': a.id, 'room_cents': room < 0 ? 0 : room});
+      }
+    }
+    if (record != null && position != null) {
+      await store.save('tax_positions',
+          {'id': record.id, 'rrsp_claim_cents': position.claimCents});
+    }
+  });
+}
+
+/// What was actually deducted on a past year's return.
+Future<void> editDeducted(BuildContext from, Member member, int year) async {
+  // The reminder that opened this disappears once saved, so dialogs that
+  // follow need a context that stays.
+  final context = Navigator.of(from, rootNavigator: true).context;
+  final store = AppScope.store(context);
+  final current = store.data.position(member.id, year);
+  final values = await showRecordForm(
+    context,
+    title: '${member.name}: $year RRSP deduction',
+    initial: current?.row ?? const {},
+    intro: 'From the $year tax return or Notice of Assessment.',
+    fields: const [
+      Field('rrsp_deducted_cents', 'RRSP deduction claimed', FieldType.money,
+          required: true, empty: 0),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  await trySave(
+      context,
+      () => store.save('tax_positions', {
+            if (current != null) 'id': current.id,
+            ...values,
+            'member_id': member.id,
+            'year': year,
+          }));
+  if (!context.mounted) return;
+  // Carry the rest into this year's figures when they are already entered.
+  final now = store.data.position(member.id, store.today.year);
+  final carried = carriedInto(store.data.position(member.id, year),
+      recordedCents: store.data.rrspRecorded(member.id, year));
+  if (now != null &&
+      year == store.today.year - 1 &&
+      carried != null &&
+      carried != now.rrspUndeductedCents &&
+      await confirm(context,
+          title: 'Update the carry-forward?',
+          message:
+              'This year shows ${formatMoney(now.rrspUndeductedCents)} not yet deducted. From last year it works out to ${formatMoney(carried)}.',
+          action: 'Update') &&
+      context.mounted) {
+    await trySave(
+        context,
+        () => store.save('tax_positions',
+            {'id': now.id, 'rrsp_undeducted_cents': carried}));
+  }
+}
+
+Future<void> editRrspMove(BuildContext context, Member member,
+    [RrspMove? move]) async {
+  final store = AppScope.store(context);
+  final accounts = [
+    for (final a in store.data.openAccounts)
+      if (a.kind == AccountKind.rrsp && a.ownerId == member.id)
+        (a.id as Object, a.name),
+  ];
+  await _saveForm(
+    context,
+    table: 'rrsp_moves',
+    title: '${member.name}: RRSP contribution',
+    existing: move?.row,
+    defaults: {'occurred_on': isoDate(store.today)},
+    extra: {'member_id': member.id},
+    validate: (v) => (v['amount_cents'] as int? ?? 0) <= 0
+        ? 'Enter an amount above zero.'
+        : null,
+    fields: [
+      const Field('amount_cents', 'Amount', FieldType.money,
+          required: true, empty: 0),
+      const Field('occurred_on', 'Date', FieldType.date, required: true),
+      if (accounts.isNotEmpty)
+        Field('account_id', 'Account (optional)', FieldType.choice,
+            options: accounts),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
 }

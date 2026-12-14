@@ -197,6 +197,7 @@ class HouseholdData {
     this.mortgages = const [],
     this.positions = const [],
     this.tfsaMoves = const [],
+    this.rrspMoves = const [],
     this.respYears = const [],
     List<Policy> policies = const [],
     this.lifeEvents = const [],
@@ -229,6 +230,12 @@ class HouseholdData {
   final List<Mortgage> mortgages;
   final List<TaxPosition> positions;
   final List<TfsaMove> tfsaMoves;
+  final List<RrspMove> rrspMoves;
+
+  /// RRSP contributions recorded for one person in one calendar year.
+  int rrspRecorded(int memberId, int year) => rrspMoves
+      .where((m) => m.memberId == memberId && m.date.year == year)
+      .fold(0, (s, m) => s + m.amountCents);
   final List<RespYear> respYears;
 
   /// Everything stored, archived records included.
@@ -278,6 +285,7 @@ class HouseholdData {
         mortgages: mortgages,
         positions: positions,
         tfsaMoves: tfsaMoves,
+        rrspMoves: rrspMoves,
         respYears: respYears,
         policies: allPolicies,
         supporters: supporters,

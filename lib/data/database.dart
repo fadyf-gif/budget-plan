@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 6;
+const schemaVersion = 7;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
-  'tfsa_moves', 'resp_years', 'policies', 'settings', 'audit_log',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -361,6 +361,34 @@ const _version6 = [
   BEGIN SELECT RAISE(ABORT, 'Change who supports whom before changing this role.'); END''',
 ];
 
+/// Version 7 keeps RRSP contributions as their own records, apart from room
+/// and deductions, and notes when CRA figures were entered.
+const _version7 = [
+  '''
+  CREATE TABLE rrsp_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    occurred_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    notes TEXT
+  )''',
+  'ALTER TABLE tax_positions ADD COLUMN confirmed_on TEXT',
+  'ALTER TABLE tax_positions ADD COLUMN rrsp_deducted_cents INTEGER',
+  'ALTER TABLE tfsa_moves ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE tfsa_moves ADD COLUMN notes TEXT',
+  '''
+  CREATE TRIGGER keep_member_rrsp BEFORE DELETE ON members
+  WHEN EXISTS (SELECT 1 FROM rrsp_moves WHERE member_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
+];
+
+Future<void> upgradeToVersion7(DatabaseExecutor db) async {
+  for (final statement in _version7) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion6(DatabaseExecutor db) async {
   for (final statement in _version6) {
     await db.execute(statement);
@@ -408,9 +436,14 @@ Future<void> createSchemaVersion5(DatabaseExecutor db) async {
   await upgradeToVersion5(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion6(DatabaseExecutor db) async {
   await createSchemaVersion5(db);
   await upgradeToVersion6(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion6(db);
+  await upgradeToVersion7(db);
 }
 
 const _v1Kinds = {

@@ -41,6 +41,7 @@ class Store extends ChangeNotifier {
             if (from < 4) await upgradeToVersion4(db);
             if (from < 5) await upgradeToVersion5(db);
             if (from < 6) await upgradeToVersion6(db);
+            if (from < 7) await upgradeToVersion7(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -82,6 +83,9 @@ class Store extends ChangeNotifier {
       goals: (await all('goals')).map(Goal.new).toList(),
       mortgages: (await all('mortgages')).map(Mortgage.new).toList(),
       positions: (await all('tax_positions')).map(TaxPosition.new).toList(),
+      rrspMoves: (await all('rrsp_moves', 'occurred_on DESC, id DESC'))
+          .map(RrspMove.new)
+          .toList(),
       tfsaMoves: (await all('tfsa_moves', 'occurred_on DESC, id DESC'))
           .map(TfsaMove.new)
           .toList(),
@@ -212,6 +216,7 @@ class Store extends ChangeNotifier {
         if (data.accounts.any((a) => a.ownerId == id || a.beneficiaryId == id))
           'accounts',
         if (data.positions.any((p) => p.memberId == id) ||
+            data.rrspMoves.any((m) => m.memberId == id) ||
             data.tfsaMoves.any((m) => m.memberId == id) ||
             data.respYears.any((r) => r.memberId == id))
           'registered savings records',
@@ -390,6 +395,7 @@ class Store extends ChangeNotifier {
       'account_owners': 4,
       'life_events': 5,
       'dependant_supporters': 6,
+      'rrsp_moves': 7,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {
