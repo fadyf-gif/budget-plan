@@ -7,7 +7,6 @@ import 'dart:math' as math;
 import '../core/money.dart';
 import '../data/models.dart';
 import 'planning.dart';
-import 'portfolio.dart';
 import 'retirement.dart';
 
 enum LineKind {
