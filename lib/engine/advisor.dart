@@ -111,37 +111,36 @@ List<Metric> healthMetrics(Planning p) {
   final investments = d.openAccounts
       .where((a) => a.kind.isInvestment)
       .fold<int>(0, (s, a) => s + d.balanceOf(a));
-  String unknown(bool known, String value) => known ? value : 'Not known yet';
+  const notYet = 'Not known yet';
   final income = p.flow.incomeComplete && net > 0;
 
   final result = <Metric>[
-    Metric('Take-home pay', unknown(income, '${_money(net)} a month'),
+    Metric('Take-home pay', income ? '${_money(net)} a month' : notYet,
         'Gross household income is ${_money(gross)} a month before tax.'),
     Metric('Expenses', '${_money(p.spending.totalCents)} a month',
         'Bills, debt payments, mortgage and everyday estimates.'),
     Metric(
         'Surplus',
-        unknown(income,
-            '${_money(net - p.spending.totalCents)} a month'),
-        net - p.spending.totalCents < 0
+        income ? '${_money(net - p.spending.totalCents)} a month' : notYet,
+        income && net - p.spending.totalCents < 0
             ? 'Spending is above income; the difference has to come from savings or debt.'
             : 'What is left to save and invest.',
         formula: 'take-home pay − expenses'),
     Metric(
         'Savings rate',
-        unknown(income,
-            _pct((saved * 10000 / (net + payroll)).round())),
+        income
+            ? _pct((saved * 10000 / (net + payroll)).round())
+            : notYet,
         'Share of pay you currently plan to save, including saving taken from pay.',
         formula: '(planned saving + payroll saving) ÷ (take-home + payroll saving)'),
     Metric(
         'Debt to income',
-        unknown(gross > 0,
-            _pct((totalDebt * 10000 / (gross * 12)).round())),
+        gross > 0 ? _pct((totalDebt * 10000 / (gross * 12)).round()) : notYet,
         'All debts, including the mortgage, compared with one year of gross income.',
         formula: 'total debt ÷ gross yearly income'),
     Metric(
         'Debt payments',
-        unknown(gross > 0, _pct((service * 10000 / gross).round())),
+        gross > 0 ? _pct((service * 10000 / gross).round()) : notYet,
         'Share of gross income going to mortgage and debt payments.',
         formula: '(mortgage + debt payments) ÷ gross income'),
     Metric('Net worth', _money(d.netWorthCents()),
@@ -151,7 +150,7 @@ List<Metric> healthMetrics(Planning p) {
         'Chequing, savings and cash: available without selling investments.'),
     Metric(
         'Emergency cover',
-        unknown(p.spending.coreCents > 0, _months(p.emergencyMonthsTenths)),
+        p.spending.coreCents > 0 ? _months(p.emergencyMonthsTenths) : notYet,
         'Target ${p.emergencyTargetMonths} months (${_money(p.emergencyTargetCents)}).',
         formula: 'cash ÷ monthly core expenses'),
     Metric('Investments', _money(investments),
