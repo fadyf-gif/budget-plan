@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 5;
+const schemaVersion = 6;
 
 const tables = [
-  'members', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners',
+  'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
   'tfsa_moves', 'resp_years', 'policies', 'settings', 'audit_log',
 ];
@@ -327,6 +327,46 @@ const _version5 = [
   'ALTER TABLE incomes ADD COLUMN life_event_id INTEGER REFERENCES life_events(id) ON DELETE SET NULL',
 ];
 
+/// Links the single supporter recorded before version 6, where it is valid.
+/// Also used when restoring an older backup.
+const linkSupportersSql = '''
+  INSERT OR IGNORE INTO dependant_supporters (dependant_id, supporter_id)
+  SELECT m.id, s.id FROM members m JOIN members s ON s.id = m.supported_by_id
+  WHERE m.id <> s.id AND m.role <> 'earner' AND s.role <> 'dependant' ''';
+
+const _supportRules = '''
+  WHEN (SELECT role FROM members WHERE id = NEW.supporter_id) = 'dependant'
+    OR (SELECT role FROM members WHERE id = NEW.dependant_id) = 'earner'
+  BEGIN SELECT RAISE(ABORT, 'A dependant cannot be responsible for another dependant, and an earner is not listed as one.'); END''';
+
+/// Version 6 lets several people support a dependant.
+const _version6 = [
+  '''
+  CREATE TABLE dependant_supporters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dependant_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    supporter_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(dependant_id, supporter_id),
+    CHECK(dependant_id <> supporter_id)
+  )''',
+  linkSupportersSql,
+  'CREATE TRIGGER supporter_insert BEFORE INSERT ON dependant_supporters $_supportRules',
+  'CREATE TRIGGER supporter_update BEFORE UPDATE ON dependant_supporters $_supportRules',
+  '''
+  CREATE TRIGGER supporter_role BEFORE UPDATE OF role ON members
+  WHEN (NEW.role = 'dependant' AND EXISTS
+          (SELECT 1 FROM dependant_supporters WHERE supporter_id = OLD.id))
+    OR (NEW.role = 'earner' AND EXISTS
+          (SELECT 1 FROM dependant_supporters WHERE dependant_id = OLD.id))
+  BEGIN SELECT RAISE(ABORT, 'Change who supports whom before changing this role.'); END''',
+];
+
+Future<void> upgradeToVersion6(DatabaseExecutor db) async {
+  for (final statement in _version6) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion5(DatabaseExecutor db) async {
   for (final statement in _version5) {
     await db.execute(statement);
@@ -363,9 +403,14 @@ Future<void> createSchemaVersion4(DatabaseExecutor db) async {
   await upgradeToVersion4(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion5(DatabaseExecutor db) async {
   await createSchemaVersion4(db);
   await upgradeToVersion5(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion5(db);
+  await upgradeToVersion6(db);
 }
 
 const _v1Kinds = {

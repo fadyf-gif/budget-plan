@@ -40,6 +40,7 @@ class Store extends ChangeNotifier {
             if (from < 3) await upgradeToVersion3(db);
             if (from < 4) await upgradeToVersion4(db);
             if (from < 5) await upgradeToVersion5(db);
+            if (from < 6) await upgradeToVersion6(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -62,6 +63,8 @@ class Store extends ChangeNotifier {
     data = HouseholdData(
       asOf: today,
       settings: settings,
+      supporters:
+          (await all('dependant_supporters')).map(Supporter.new).toList(),
       lifeEvents: (await all('life_events', 'start_date, id'))
           .map(LifeEvent.new)
           .toList(),
@@ -126,9 +129,68 @@ class Store extends ChangeNotifier {
 
   /// Inserts when [values] has no id, otherwise updates that record.
   Future<int> save(String table, DbRow values) async {
+    if (table == 'members') {
+      final duplicate = duplicateMember(values);
+      if (duplicate != null) throw StateError(duplicate);
+    }
     final id = await _db.transaction((tx) => _write(tx, table, values));
     await reload();
     return id;
+  }
+
+  /// Why these member values would list one person twice, or null.
+  String? duplicateMember(DbRow values) {
+    final id = values['id'] as int?;
+    final current = id == null ? null : data.member(id);
+    final name = values.containsKey('name')
+        ? values['name'] as String?
+        : current?.name;
+    final year = values.containsKey('birth_year')
+        ? values['birth_year'] as int?
+        : current?.row['birth_year'] as int?;
+    if (name == null) return null;
+    String key(String text) =>
+        text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    // Records already there are left alone until their identity changes.
+    if (current != null &&
+        key(current.name) == key(name) &&
+        current.row['birth_year'] == year) {
+      return null;
+    }
+    for (final other in data.allMembers) {
+      final born = other.row['birth_year'] as int?;
+      if (other.id != id &&
+          key(other.name) == key(name) &&
+          (born == null || year == null || born == year)) {
+        return other.archived
+            ? '${other.name} is already in the household, archived. Restore them instead.'
+            : '${other.name} is already in the household. Give a different name or birth year.';
+      }
+    }
+    return null;
+  }
+
+  /// Makes [supporterIds] the people responsible for a dependant.
+  Future<void> setSupporters(
+      int dependantId, Iterable<int> supporterIds) async {
+    final wanted = supporterIds.toSet()..remove(dependantId);
+    await _db.transaction((tx) async {
+      final rows = await tx.query('dependant_supporters',
+          where: 'dependant_id = ?', whereArgs: [dependantId]);
+      for (final row in rows) {
+        if (!wanted.remove(row['supporter_id'])) {
+          await tx.delete('dependant_supporters',
+              where: 'id = ?', whereArgs: [row['id']]);
+          await _log(tx, 'dependant_supporters', row['id']! as int, 'deleted',
+              row, null);
+        }
+      }
+      for (final supporter in wanted) {
+        await _write(tx, 'dependant_supporters',
+            {'dependant_id': dependantId, 'supporter_id': supporter});
+      }
+    });
+    await reload();
   }
 
   /// Why [table] record [id] cannot be deleted without losing financial
@@ -171,12 +233,15 @@ class Store extends ChangeNotifier {
         if (table == 'accounts') 'account_owners': 'account_id = ?',
         if (table == 'accounts') 'mortgages': 'account_id = ?',
         if (table == 'members') 'life_events': 'member_id = ?',
+        if (table == 'members')
+          'dependant_supporters': 'dependant_id = ? OR supporter_id = ?',
       };
       // Benefits that exist only because of an event stop counting with it.
       if (table == 'life_events') await _archiveEventIncomes(tx, id, true);
       for (final child in children.entries) {
+        final args = List.filled('?'.allMatches(child.value).length, id);
         for (final row in await tx
-            .query(child.key, where: child.value, whereArgs: [id])) {
+            .query(child.key, where: child.value, whereArgs: args)) {
           await _log(tx, child.key, row['id']! as int, 'deleted', row, null);
         }
       }
@@ -324,6 +389,7 @@ class Store extends ChangeNotifier {
       'policies': 3,
       'account_owners': 4,
       'life_events': 5,
+      'dependant_supporters': 6,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {
@@ -339,6 +405,7 @@ class Store extends ChangeNotifier {
           await tx.insert(table, Map<String, Object?>.from(row as Map));
         }
       }
+      if (version < 6) await tx.execute(linkSupportersSql);
     });
     await reload();
   }
@@ -369,11 +436,17 @@ class Store extends ChangeNotifier {
     int cents(Object? v) => v is num ? (v * 100).round() : 0;
     final date = isoDate(today);
 
+    final names = {for (final m in data.allMembers) m.name.trim().toLowerCase()};
     for (final m in (source['members'] as List? ?? []).whereType<Map>()) {
       final earner = m['role'] == 'Income earner';
       final name = m['name']?.toString() ?? 'Household member';
+      // The old app allowed two people with one name; keep both.
+      var unique = name;
+      for (var n = 2; !names.add(unique.trim().toLowerCase()); n++) {
+        unique = '$name ($n)';
+      }
       final memberId = await _write(tx, 'members', {
-        'name': name,
+        'name': unique,
         'role': earner ? 'earner' : 'dependant',
       });
       if (cents(m['gross']) > 0) {

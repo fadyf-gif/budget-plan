@@ -159,7 +159,8 @@ class MemberCard extends StatelessWidget {
         .toList();
     final earner = data.earners.any((m) => m.id == member.id);
     final MemberPay? pay = earner ? data.payFor(member, year) : null;
-    final supporter = data.member(member.supportedById);
+    final supporters = data.supportersOf(member);
+    final dependants = data.dependantsOf(member);
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,7 +170,10 @@ class MemberCard extends StatelessWidget {
             tags: [member.role.label],
             subtitle: [
               if (member.birthYear != null) 'Born ${member.birthYear}',
-              if (supporter != null) 'Supported by ${supporter.name}',
+              if (supporters.isNotEmpty)
+                'Supported by ${supporters.map((m) => m.name).join(', ')}',
+              if (dependants.isNotEmpty)
+                'Supports ${dependants.map((m) => m.name).join(', ')}',
             ].join(' · '),
             onEdit: () => editMember(context, member: member),
             onDelete: () =>

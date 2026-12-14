@@ -200,6 +200,7 @@ class HouseholdData {
     this.respYears = const [],
     List<Policy> policies = const [],
     this.lifeEvents = const [],
+    this.supporters = const [],
     this.asOf,
   })  : allMembers = members,
         allIncomes = incomes,
@@ -238,6 +239,21 @@ class HouseholdData {
   final List<Goal> allGoals;
   final List<Policy> allPolicies;
   final List<LifeEvent> lifeEvents;
+  final List<Supporter> supporters;
+
+  /// The people responsible for [member].
+  List<Member> supportersOf(Member member) => [
+        for (final link in supporters)
+          if (link.dependantId == member.id)
+            if (this.member(link.supporterId) case final m? when !m.archived) m,
+      ];
+
+  /// The dependants [member] is responsible for.
+  List<Member> dependantsOf(Member member) => [
+        for (final link in supporters)
+          if (link.supporterId == member.id)
+            if (this.member(link.dependantId) case final m? when !m.archived) m,
+      ];
 
   /// The day incomes and life events are judged on. Null ignores dates.
   final DateTime? asOf;
@@ -264,6 +280,7 @@ class HouseholdData {
         tfsaMoves: tfsaMoves,
         respYears: respYears,
         policies: allPolicies,
+        supporters: supporters,
         lifeEvents: withoutEvent == null
             ? lifeEvents
             : lifeEvents.where((e) => e.id != withoutEvent).toList(),

@@ -64,7 +64,6 @@ class Member {
   int? get eduStartYear => _int(row['edu_start_year']);
   int? get eduCostCents => _int(row['edu_cost_cents']);
   int get eduYears => _int(row['edu_years']) ?? 4;
-  int? get supportedById => _int(row['supported_by_id']);
   String get province => _str(row['province'], 'ON');
   int? get retirementAge => _int(row['retirement_age']);
   bool get archived => _bool(row['archived']);
@@ -519,6 +518,15 @@ class Policy {
   int get annualPremiumCents => annualCents(premiumCents, frequency);
   bool expiredOn(DateTime day) =>
       expiryDate != null && expiryDate!.isBefore(day);
+}
+
+/// One person responsible for one dependant.
+class Supporter {
+  Supporter(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get dependantId => row['dependant_id']! as int;
+  int get supporterId => row['supporter_id']! as int;
 }
 
 /// A joint owner of an account, besides its main owner.

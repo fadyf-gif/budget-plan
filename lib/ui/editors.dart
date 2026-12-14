@@ -163,18 +163,35 @@ Future<void> showHistory(
 }
 
 Future<int?> editMember(BuildContext context,
-    {Member? member, MemberRole role = MemberRole.earner}) {
-  final data = AppScope.store(context).data;
-  final others = [
+    {Member? member, MemberRole role = MemberRole.earner}) async {
+  final store = AppScope.store(context);
+  final data = store.data;
+  // Anyone but a dependant can be responsible for someone.
+  final supporters = [
     for (final m in data.members)
-      if (m.id != member?.id) (m.id as Object, m.name),
+      if (m.id != member?.id && m.role != MemberRole.dependant)
+        (m.id as Object, m.name),
   ];
-  return _edit(
+  final supports =
+      member == null ? const <Member>[] : data.dependantsOf(member);
+  final values = await showRecordForm(
     context,
-    table: 'members',
     title: member == null ? 'Add a household member' : 'Edit ${member.name}',
-    existing: member?.row,
-    defaults: {'role': role.name, 'province': 'ON'},
+    initial: member == null
+        ? {'role': role.name, 'province': 'ON'}
+        : {
+            ...member.row,
+            'supporter_ids': [for (final m in data.supportersOf(member)) m.id],
+          },
+    validate: (v) {
+      final duplicate = store.duplicateMember(
+          {...v, if (member != null) 'id': member.id}..remove('supporter_ids'));
+      if (duplicate != null) return duplicate;
+      if (v['role'] == 'dependant' && supports.isNotEmpty) {
+        return 'They are responsible for ${supports.map((m) => m.name).join(', ')}. A dependant cannot be responsible for a dependant.';
+      }
+      return null;
+    },
     fields: [
       const Field('name', 'Name', FieldType.text,
           required: true,
@@ -190,10 +207,11 @@ Future<int?> editMember(BuildContext context,
           example: '1988',
           min: 1900,
           max: 2100),
-      if (others.isNotEmpty)
-        Field('supported_by_id', 'Financially supported by', FieldType.choice,
-            why: 'For dependants who rely on another member.',
-            options: others,
+      if (supporters.isNotEmpty)
+        Field('supporter_ids', 'Financially supported by', FieldType.many,
+            options: supporters,
+            empty: const <Object>[],
+            why: 'Choose one or more people.',
             visible: (v) => v['role'] != 'earner'),
       Field('province', 'Province', FieldType.choice,
           required: true,
@@ -210,6 +228,19 @@ Future<int?> editMember(BuildContext context,
           visible: (v) => v['role'] == 'earner'),
     ],
   );
+  if (values == null || !context.mounted) return null;
+  final row = Map<String, Object?>.of(values);
+  final chosen =
+      (row.remove('supporter_ids') as List? ?? const []).cast<int>();
+  int? id;
+  await trySave(context, () async {
+    // Links are cleared first so a change of role is not refused.
+    if (member != null) await store.setSupporters(member.id, const []);
+    id = await store.save(
+        'members', {if (member != null) 'id': member.id, ...row});
+    await store.setSupporters(id!, chosen);
+  });
+  return id;
 }
 
 Future<int?> editIncome(BuildContext context, Member member,
