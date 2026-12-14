@@ -45,8 +45,8 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 0 | | Audit and plan | Done |
 | 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | Done |
 | 2 | | Equity per property and vehicle, net worth groups | Done |
-| 3 | v5 | Income types and dates, life events | In progress |
-| 4 | v6 | Several supporters per dependant, rules enforced by triggers | |
+| 3 | v5 | Income types and dates, life events | Done |
+| 4 | v6 | Several supporters per dependant, rules enforced by triggers | In progress |
 | 5 | v7 | Annual RRSP/TFSA review and prompts | |
 | 6 | v7 | RESP beneficiaries (individual and family), goals, withdrawals | |
 | 7 | | Compact comparison when creating a short-term goal | |
@@ -85,18 +85,30 @@ Changed: `lib/engine/household.dart` (`netWorthBreakdown`, `assetSummary`),
 `lib/ui/breakdown.dart` (new), `lib/screens/{overview,wealth}.dart`,
 `lib/ui/editors.dart`, `test/equity_test.dart` (new).
 
+## Stage 3 results
+
+Passed in run 49400281246: analyze with no issues, all tests and screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 5),
+`lib/engine/{household,planning,protection}.dart`, `lib/screens/household.dart`,
+`lib/ui/editors.dart`, `test/life_events_test.dart` (new).
+
+Limits to report: a leave changes the current monthly rate, so tax during a
+partial year is approximate; EI amounts and eligibility are never assumed.
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
 ### 2026-12-14
-- Stages 1 and 2 done.
+- Stages 1 to 3 done.
 
 ## Next action
 
-Stage 3: push `lib/` changes and `test/life_events_test.dart`, then fix
-whatever CI reports.
+Stage 4: schema 6 `dependant_supporters`, role rules, duplicate member check,
+screens and `test/dependants_test.dart`.
 
 ## Known errors
 
