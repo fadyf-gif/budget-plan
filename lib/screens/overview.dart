@@ -4,6 +4,7 @@ import '../core/dates.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/insights.dart';
+import '../ui/breakdown.dart';
 import '../ui/charts.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
@@ -166,6 +167,10 @@ class _OverviewPageState extends State<OverviewPage> {
             ),
           ],
         ),
+        if (data.openAccounts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const NetWorthBreakdownPanel(),
+        ],
         const SizedBox(height: 12),
         ResponsiveGrid(
           minWidth: 380,

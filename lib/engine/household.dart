@@ -92,13 +92,87 @@ class CashFlow {
 
 /// A regular payment the household is committed to, however it was recorded.
 class Obligation {
-  const Obligation(this.name, this.category, this.annualCents, this.source);
+  const Obligation(this.name, this.category, this.annualCents, this.source,
+      {this.debtId, this.assetId});
+
+  /// The debt this payment pays down.
+  final int? debtId;
+
+  /// The property or vehicle this payment belongs to.
+  final int? assetId;
   final String name;
   final String category;
   final int annualCents;
 
   /// bill, premium, mortgage or minimum.
   final String source;
+}
+
+/// What the household owns and owes, each record counted once. The equity
+/// figures are another view of the same records, not additional money.
+class NetWorthBreakdown {
+  const NetWorthBreakdown({
+    required this.cashCents,
+    required this.investmentCents,
+    required this.registeredCents,
+    required this.propertyCents,
+    required this.vehicleCents,
+    required this.otherAssetCents,
+    required this.mortgageCents,
+    required this.otherDebtCents,
+    required this.homeDebtCents,
+    required this.vehicleDebtCents,
+  });
+
+  final int cashCents;
+  final int investmentCents;
+  final int registeredCents;
+  final int propertyCents;
+  final int vehicleCents;
+  final int otherAssetCents;
+  final int mortgageCents;
+  final int otherDebtCents;
+
+  /// Every mortgage, plus other debts secured on a property.
+  final int homeDebtCents;
+  final int vehicleDebtCents;
+
+  int get assetsCents =>
+      cashCents +
+      investmentCents +
+      registeredCents +
+      propertyCents +
+      vehicleCents +
+      otherAssetCents;
+  int get liabilitiesCents => mortgageCents + otherDebtCents;
+  int get netWorthCents => assetsCents - liabilitiesCents;
+  int get homeEquityCents => propertyCents - homeDebtCents;
+  int get vehicleEquityCents => vehicleCents - vehicleDebtCents;
+}
+
+/// One home or vehicle with everything recorded against it.
+class AssetSummary {
+  const AssetSummary({
+    required this.asset,
+    required this.valueCents,
+    required this.debts,
+    required this.owedCents,
+    required this.monthlyPaymentCents,
+    required this.expenses,
+  });
+
+  final Account asset;
+  final int valueCents;
+  final List<Account> debts;
+  final int owedCents;
+  final int monthlyPaymentCents;
+
+  /// Running costs tagged to it, without the loan payments.
+  final List<Obligation> expenses;
+
+  int get equityCents => valueCents - owedCents;
+  int get monthlyExpenseCents =>
+      expenses.fold<int>(0, (s, o) => s + o.annualCents) ~/ 12;
 }
 
 const debtPaymentCategories = {'Car payments', 'Loan payments', 'Credit cards'};
@@ -198,6 +272,84 @@ class HouseholdData {
   /// net worth.
   int equityOf(Account asset) => debtsSecuredBy(asset.id)
       .fold(balanceOf(asset), (s, d) => s - balanceOf(d));
+
+  NetWorthBreakdown netWorthBreakdown() {
+    var cash = 0, investments = 0, registered = 0, property = 0;
+    var vehicles = 0, other = 0, mortgageDebt = 0, otherDebt = 0;
+    var homeDebt = 0, vehicleDebt = 0;
+    for (final a in openAccounts) {
+      final balance = balanceOf(a);
+      final kind = a.kind;
+      if (kind.isLiability) {
+        final securedOn = account(a.securedById)?.kind;
+        if (kind == AccountKind.mortgage) {
+          mortgageDebt += balance;
+        } else {
+          otherDebt += balance;
+        }
+        if (securedOn == AccountKind.vehicle) {
+          vehicleDebt += balance;
+        } else if (securedOn == AccountKind.property ||
+            kind == AccountKind.mortgage) {
+          homeDebt += balance;
+        }
+      } else if (kind.isCashLike) {
+        cash += balance;
+      } else if (kind.isRegistered) {
+        registered += balance;
+      } else if (kind == AccountKind.investment) {
+        investments += balance;
+      } else if (kind == AccountKind.property) {
+        property += balance;
+      } else if (kind == AccountKind.vehicle) {
+        vehicles += balance;
+      } else {
+        other += balance;
+      }
+    }
+    return NetWorthBreakdown(
+      cashCents: cash,
+      investmentCents: investments,
+      registeredCents: registered,
+      propertyCents: property,
+      vehicleCents: vehicles,
+      otherAssetCents: other,
+      mortgageCents: mortgageDebt,
+      otherDebtCents: otherDebt,
+      homeDebtCents: homeDebt,
+      vehicleDebtCents: vehicleDebt,
+    );
+  }
+
+  /// A property or vehicle with its loans, payments and running costs.
+  AssetSummary assetSummary(Account asset, DateTime today) {
+    final debts = debtsSecuredBy(asset.id);
+    final ids = {for (final d in debts) d.id};
+    final committed = obligations(today);
+    return AssetSummary(
+      asset: asset,
+      valueCents: balanceOf(asset),
+      debts: debts,
+      owedCents: debts.fold(0, (s, d) => s + balanceOf(d)),
+      monthlyPaymentCents: committed
+              .where((o) => ids.contains(o.debtId))
+              .fold<int>(0, (s, o) => s + o.annualCents) ~/
+          12,
+      expenses: [
+        for (final o in committed)
+          if (o.assetId == asset.id && o.debtId == null) o,
+      ],
+    );
+  }
+
+  /// Mortgages not yet tied to a property, so no single home shows them.
+  List<Account> get unlinkedMortgages => [
+        for (final a in openAccounts)
+          if (a.kind == AccountKind.mortgage &&
+              account(a.securedById) == null &&
+              balanceOf(a) > 0)
+            a,
+      ];
 
   int? intSetting(String key) => int.tryParse(settings[key] ?? '');
 
@@ -491,19 +643,15 @@ class HouseholdData {
   /// link covers one otherwise uncovered debt of its kind.
   List<Obligation> obligations(DateTime today) {
     final bills = activeRecurring(today).toList();
-    final result = [
-      for (final r in bills) Obligation(r.name, r.category, r.annual, 'bill'),
-    ];
     final billIds = {for (final r in recurring) r.id};
-    for (final p in policies) {
-      if (p.premiumCents <= 0 ||
-          p.expiredOn(today) ||
-          billIds.contains(p.recurringId)) {
-        continue;
-      }
-      result.add(Obligation(
-          p.title, 'Insurance', p.annualPremiumCents, 'premium'));
-    }
+    final premiums = [
+      for (final p in policies)
+        if (p.premiumCents > 0 &&
+            !p.expiredOn(today) &&
+            !billIds.contains(p.recurringId))
+          Obligation(p.title, 'Insurance', p.annualPremiumCents, 'premium',
+              assetId: p.assetId),
+    ];
 
     final owed = [
       for (final a in openAccounts)
@@ -511,11 +659,18 @@ class HouseholdData {
     ];
     final linked = {for (final r in bills) r.debtAccountId};
     final uncovered = owed.where((a) => !linked.contains(a.id)).toList();
+    final paysFor = <int, int>{
+      for (final r in bills)
+        if (r.debtAccountId != null) r.id: r.debtAccountId!,
+    };
     void cover(Recurring bill, bool Function(Account) preferred,
         bool Function(Account) allowed) {
       final match = uncovered.where((a) => preferred(a) && allowed(a)).firstOrNull ??
           uncovered.where(allowed).firstOrNull;
-      if (match != null) uncovered.remove(match);
+      if (match != null) {
+        uncovered.remove(match);
+        paysFor[bill.id] = match.id;
+      }
     }
 
     for (final r in bills.where((r) => r.debtAccountId == null)) {
@@ -534,19 +689,27 @@ class HouseholdData {
       }
     }
 
+    final result = [
+      for (final r in bills)
+        Obligation(r.name, r.category, r.annual, 'bill',
+            debtId: paysFor[r.id], assetId: r.assetId),
+      ...premiums,
+    ];
     for (final a in uncovered) {
       if (a.kind == AccountKind.mortgage) {
         final profile = mortgages.where((m) => m.accountId == a.id).firstOrNull;
         if (profile != null) {
           result.add(Obligation(a.name, 'Mortgage',
-              annualMortgagePayment(profile, balanceOf(a)), 'mortgage'));
+              annualMortgagePayment(profile, balanceOf(a)), 'mortgage',
+              debtId: a.id));
         }
       } else if ((a.minPaymentCents ?? 0) > 0) {
         result.add(Obligation(
             a.name,
             a.kind == AccountKind.creditCard ? 'Credit cards' : 'Loan payments',
             a.minPaymentCents! * 12,
-            'minimum'));
+            'minimum',
+            debtId: a.id));
       }
     }
     return result;

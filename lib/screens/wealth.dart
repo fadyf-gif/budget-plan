@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
+import '../core/iterable.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/registered.dart';
 import '../engine/tax_tables.dart';
+import '../ui/adviser_editors.dart';
+import '../ui/breakdown.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -92,6 +95,10 @@ class _WealthPageState extends State<WealthPage> {
                 value: money(data.registeredCents)),
           ],
         ),
+        if (data.openAccounts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const NetWorthBreakdownPanel(),
+        ],
         if (data.accounts.length > 1) ...[
           const SizedBox(height: 8),
           SearchBox(onChanged: (v) => setState(() => _search = v)),
@@ -132,7 +139,6 @@ class AccountCard extends StatelessWidget {
     final owners = data.ownersOf(a);
     final beneficiary = data.member(a.beneficiaryId);
     final secured = data.account(a.securedById);
-    final loans = data.debtsSecuredBy(a.id);
     final physical =
         a.kind == AccountKind.property || a.kind == AccountKind.vehicle;
     final described = [
@@ -178,20 +184,92 @@ class AccountCard extends StatelessWidget {
             ),
           ),
           if (a.kind.isInvestment && !a.archived) ..._investment(context),
-          if (physical && loans.isNotEmpty) ...[
-            const Divider(),
-            for (final d in loans) ...[
-              Fact('Owed: ${d.name}', money(data.balanceOf(d))),
-              if (d.minPaymentCents != null)
-                Fact('Monthly payment', exactMoney(d.minPaymentCents!)),
-              if (d.rateBps != null)
-                Fact('Interest rate', '${d.rateBps! / 100}%'),
-            ],
-            Fact('Equity', money(data.equityOf(a)), strong: true),
-          ],
+          if (physical && !a.archived) ..._asset(context),
         ],
       ),
     );
+  }
+
+  List<Widget> _asset(BuildContext context) {
+    final store = AppScope.store(context);
+    final data = store.data;
+    final a = account;
+    final home = a.kind == AccountKind.property;
+    final holding = data.assetSummary(a, store.today);
+    final unlinked = home ? data.unlinkedMortgages : const <Account>[];
+    return [
+      const Divider(),
+      Fact(home ? 'Market value' : 'Value today', money(holding.valueCents)),
+      for (final d in holding.debts) ...[
+        Fact('Owed: ${d.name}', money(data.balanceOf(d))),
+        ..._terms(context, d),
+      ],
+      if (holding.debts.isNotEmpty)
+        Fact('Payments a month', exactMoney(holding.monthlyPaymentCents)),
+      Fact(home ? 'Home equity' : 'Vehicle equity',
+          money(holding.equityCents),
+          strong: true),
+      if (holding.debts.isNotEmpty && holding.valueCents > 0)
+        Fact('Borrowed against its value',
+            '${(holding.owedCents * 100 / holding.valueCents).round()}%'),
+      if (holding.expenses.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        for (final o in holding.expenses)
+          Fact(o.name, '${exactMoney(o.annualCents ~/ 12)} a month'),
+        Fact('Running costs a month',
+            exactMoney(holding.monthlyExpenseCents),
+            strong: true),
+      ],
+      Wrap(spacing: 8, children: [
+        if (holding.debts.isEmpty)
+          TextButton(
+            onPressed: () => editAccount(context,
+                kind: home ? AccountKind.mortgage : AccountKind.loan,
+                securedById: a.id),
+            child: Text(home ? 'Add mortgage' : 'Add loan'),
+          ),
+        for (final m in unlinked)
+          TextButton(
+            onPressed: () => trySave(
+                context,
+                () => store.save(
+                    'accounts', {'id': m.id, 'secured_by_id': a.id})),
+            child: Text('Link ${m.name} to this home'),
+          ),
+        TextButton(
+          onPressed: () => editRecurring(context,
+              category: home ? 'Property tax' : 'Insurance',
+              name: '',
+              assetId: a.id),
+          child: const Text('Add running cost'),
+        ),
+      ]),
+    ];
+  }
+
+  /// Rate, renewal and payment details of one loan on a home or vehicle.
+  List<Widget> _terms(BuildContext context, Account debt) {
+    final data = AppScope.store(context).data;
+    final profile =
+        data.mortgages.where((m) => m.accountId == debt.id).firstOrNull;
+    final rate = profile?.rateBps ?? debt.rateBps;
+    return [
+      if (rate != null) Fact('Interest rate', '${rate / 100}%'),
+      if (profile?.renewalDate != null)
+        Fact('Renewal date', niceDate(profile!.renewalDate!)),
+      if (debt.maturityDate != null)
+        Fact('Paid off by', niceDate(debt.maturityDate!)),
+      if (debt.kind == AccountKind.mortgage)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => editMortgage(context, debt),
+            child: Text(profile == null
+                ? 'Add rate, payment and renewal'
+                : 'Mortgage details'),
+          ),
+        ),
+    ];
   }
 
   List<Widget> _investment(BuildContext context) {

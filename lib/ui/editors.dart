@@ -324,7 +324,8 @@ const _securable = {
 Future<int?> editAccount(BuildContext context,
     {Account? account,
     AccountKind kind = AccountKind.chequing,
-    int? ownerId}) async {
+    int? ownerId,
+    int? securedById}) async {
   final store = AppScope.store(context);
   final data = store.data;
   final people = [for (final m in data.members) (m.id as Object, m.name)];
@@ -349,6 +350,7 @@ Future<int?> editAccount(BuildContext context,
       ? <String, Object?>{
           'kind': kind.name,
           'owner_id': ownerId,
+          'secured_by_id': securedById,
           'as_of': isoDate(store.today),
           'contribution_frequency': 'monthly',
         }
@@ -566,7 +568,7 @@ Future<void> deleteAccount(BuildContext context, Account account) {
 }
 
 Future<int?> editRecurring(BuildContext context,
-    {Recurring? payment, String? category, String? name}) {
+    {Recurring? payment, String? category, String? name, int? assetId}) {
   final store = AppScope.store(context);
   final accounts = [
     for (final a in store.data.openAccounts) (a.id as Object, a.name),
@@ -591,6 +593,7 @@ Future<int?> editRecurring(BuildContext context,
     defaults: {
       'category': category ?? recurringCategories.first,
       'name': name ?? category,
+      'asset_id': assetId,
       'frequency': 'monthly',
       'every_unit': 'months',
     },
