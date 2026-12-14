@@ -46,8 +46,8 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | Done |
 | 2 | | Equity per property and vehicle, net worth groups | Done |
 | 3 | v5 | Income types and dates, life events | Done |
-| 4 | v6 | Several supporters per dependant, rules enforced by triggers | In progress |
-| 5 | v7 | Annual RRSP/TFSA review and prompts | |
+| 4 | v6 | Several supporters per dependant, rules enforced by triggers | Done |
+| 5 | v7 | Annual RRSP/TFSA review and prompts | In progress |
 | 6 | v7 | RESP beneficiaries (individual and family), goals, withdrawals | |
 | 7 | | Compact comparison when creating a short-term goal | |
 | 8 | v8 | Contribution confirmations as transfers, reversal | |
@@ -97,18 +97,27 @@ Changed: `lib/data/{database,models,store}.dart` (schema 5),
 Limits to report: a leave changes the current monthly rate, so tax during a
 partial year is approximate; EI amounts and eligibility are never assumed.
 
+## Stage 4 results
+
+Passed in run 49402687103: analyze with no issues, all tests and screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 6),
+`lib/engine/household.dart`, `lib/screens/household.dart`,
+`lib/ui/editors.dart`, `test/dependants_test.dart` (new).
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
 ### 2026-12-14
-- Stages 1 to 3 done.
+- Stages 1 to 4 done.
 
 ## Next action
 
-Stage 4: schema 6 `dependant_supporters`, role rules, duplicate member check,
-screens and `test/dependants_test.dart`.
+Stage 5: push the schema 7 changes and `test/registered_update_test.dart`,
+then fix whatever CI reports.
 
 ## Known errors
 
