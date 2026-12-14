@@ -357,6 +357,7 @@ class MortgageSection extends StatelessWidget {
     final monthly = [
       p.allocation?.amountOf(LineKind.prepayment) ?? 0,
       p.allocation?.amountOf(LineKind.invest) ?? 0,
+      p.allocation?.amountOf(LineKind.unallocated) ?? 0,
     ].fold<int>(0, (s, v) => s + v);
     final compare = monthly > 0 ? monthly : 30000;
     final horizon = (base.months / 12).ceil().clamp(1, 10);

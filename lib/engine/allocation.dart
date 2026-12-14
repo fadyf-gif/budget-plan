@@ -238,27 +238,25 @@ Allocation? buildAllocation(Planning p) {
         lines.where((l) => l.kind == LineKind.discretionary).fold(0, (s, l) => s + l.amountCents)));
   }
 
+  // Prepaying a mortgage or investing is the household's call: nothing is
+  // assigned to either until a preference has been chosen.
+  var undecided = false;
   if (left > 0) {
-    final spare = left;
     final preference = p.data.settings['surplus_preference'];
-    if (p.mortgages.isNotEmpty) {
-      final rate = p.mortgages.first.mortgage.rateBps;
-      final expected = Holding.xeqt.netBps();
-      final share = switch (preference) {
-        'mortgage' => 1.0,
-        'invest' => 0.0,
-        'split' => 0.5,
-        _ => rate >= expected - 100 ? 0.5 : 0.25,
-      };
-      take(
-          LineKind.prepayment,
-          (spare * share).round(),
-          preference == null
-              ? 'Your mortgage rate is ${(rate / 100).toStringAsFixed(2)}% (certain saving) against an expected, uncertain ${(expected / 100).toStringAsFixed(1)}% from investing.'
-              : 'Following your surplus preference.');
+    undecided = p.mortgages.isNotEmpty && preference == null;
+    if (!undecided) {
+      final share = p.mortgages.isEmpty
+          ? 0.0
+          : switch (preference) {
+              'mortgage' => 1.0,
+              'split' => 0.5,
+              _ => 0.0,
+            };
+      take(LineKind.prepayment, (left * share).round(),
+          'Following your choice for money left over.');
+      take(LineKind.invest, left, 'Money beyond current commitments.',
+          _destination(p));
     }
-    take(LineKind.invest, left, 'Money beyond current commitments.',
-        _destination(p));
   }
 
   for (final line in lines) {
@@ -288,8 +286,13 @@ Allocation? buildAllocation(Planning p) {
   }
   final used = merged.fold<int>(0, (s, l) => s + l.amountCents);
   if (income > used) {
-    merged.add(AllocationLine(LineKind.unallocated, income - used,
-        income - used, 'Free to assign.'));
+    merged.add(AllocationLine(
+        LineKind.unallocated,
+        income - used,
+        income - used,
+        undecided
+            ? 'Your choice: prepay the mortgage, invest, or both. Compare them on the Mortgage tab, then set it under Planning answers.'
+            : 'Free to assign.'));
   }
   return Allocation(
     incomeCents: income,

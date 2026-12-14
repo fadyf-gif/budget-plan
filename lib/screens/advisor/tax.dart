@@ -46,7 +46,9 @@ class TaxView extends StatelessWidget {
                   [
                     r.member.name,
                     money(r.savingCents),
-                    money(r.tfsaCents),
+                    r.tfsaRoomCents == null
+                        ? '${money(r.tfsaCents)} (room not entered)'
+                        : money(r.tfsaCents),
                     money(r.emergencyCents),
                     money(r.goalCents),
                   ],

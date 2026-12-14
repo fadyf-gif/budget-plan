@@ -405,6 +405,7 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
       final amount = math.min(
           position.roomCents,
           (plan == null ? 0 : (plan.amountOf(LineKind.invest) +
+                  plan.amountOf(LineKind.unallocated) +
                   plan.amountOf(LineKind.retirement))) *
               12);
       if (amount > 0) {
@@ -462,7 +463,8 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
         ));
       }
     }
-    final extra = plan?.amountOf(LineKind.prepayment) ?? 0;
+    final extra = (plan?.amountOf(LineKind.prepayment) ?? 0) +
+        (plan?.amountOf(LineKind.unallocated) ?? 0);
     if (extra > 0) {
       final m = view.mortgage;
       final faster = mortgageResult(m, view.balanceCents,
@@ -475,7 +477,7 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
         why:
             'Prepaying saves ${_pct(m.rateBps)} for certain; investing may earn about ${_pct(Holding.xeqt.netBps())} but is not guaranteed.',
         amountCents: extra,
-        amountNote: 'a month could go to the mortgage',
+        amountNote: 'a month is free for either',
         when: 'After emergency savings and grants are on track.',
         impact:
             'Prepaying would save about ${_money(view.result.totalInterestCents - faster.totalInterestCents)} of interest and finish ${((view.result.months - faster.months) / 12).toStringAsFixed(1)} years sooner.',
@@ -704,7 +706,9 @@ List<NextDollar> nextDollars(Planning p, int amountCents) {
     add(
         'RESP for ${child.member.name}',
         child.status.recommendedCents,
-        'Earns the education savings grant.',
+        child.status.verified
+            ? 'Earns the education savings grant.'
+            : 'Earns the education savings grant. Confirm the missing years first.',
         (a) => 'About ${_money(a ~/ 5)} of grant added.');
   }
 

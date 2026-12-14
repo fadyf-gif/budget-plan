@@ -240,6 +240,26 @@ void main() {
       expect(plan.amountOf(LineKind.essentials), p.spending.essentialCents);
     });
 
+    test('leaves the mortgage-or-invest choice to the household', () async {
+      await store.save('mortgages', {
+        'account_id':
+            store.data.accounts.firstWhere((a) => a.name == 'Mortgage').id,
+        'remaining_months': 276,
+        'rate_bps': 459,
+      });
+      var plan = buildAllocation(Planning(store.data, store.today))!;
+      expect(plan.amountOf(LineKind.prepayment), 0);
+      expect(plan.amountOf(LineKind.invest), 0);
+      final free = plan.amountOf(LineKind.unallocated);
+      expect(free, greaterThan(0));
+
+      await store.setSetting('surplus_preference', 'split');
+      plan = buildAllocation(Planning(store.data, store.today))!;
+      verify('Half of free money to the mortgage', (free / 2).round(),
+          plan.amountOf(LineKind.prepayment), 'household preference');
+      expect(plan.totalCents, plan.incomeCents);
+    });
+
     test('reports a shortfall instead of inventing money', () async {
       await store.setBudget('Groceries', 2000000);
       final p = Planning(store.data, store.today);
