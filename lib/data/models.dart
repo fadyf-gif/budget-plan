@@ -77,8 +77,25 @@ class Income {
   int get memberId => row['member_id']! as int;
   String get label => _str(row['label']);
 
-  /// employee, self_employed, pension or other
+  /// One of [IncomeType] by its stored name.
   String get employment => _str(row['employment'], 'employee');
+  IncomeType get type => IncomeType.parse(employment);
+
+  /// How often [amountCents] is received; yearly for a salary.
+  Frequency get per => Frequency.parse(_str(row['per'], 'annual'));
+
+  /// The amount is what arrives, with tax already taken off.
+  bool get amountIsNet => _bool(row['amount_net']);
+  bool get taxable => row['taxable'] == null || _bool(row['taxable']);
+  bool get temporary => _bool(row['temporary']);
+  DateTime? get startDate => parseDate(row['start_date'] as String?);
+  DateTime? get endDate => parseDate(row['end_date'] as String?);
+  String get notes => _str(row['notes']);
+  int? get lifeEventId => _int(row['life_event_id']);
+
+  bool activeOn(DateTime day) =>
+      (startDate == null || !startDate!.isAfter(day)) &&
+      (endDate == null || !endDate!.isBefore(day));
   bool get hourly => _str(row['basis']) == 'hourly';
 
   /// Annual salary, or the hourly wage when [hourly].
@@ -95,6 +112,88 @@ class Income {
   /// A cautious yearly figure for income that varies.
   int? get lowCents => _int(row['low_cents']);
   bool get archived => _bool(row['archived']);
+}
+
+enum IncomeType {
+  employee('employee', 'Employment'),
+  selfEmployed('self_employed', 'Self-employment'),
+  rental('rental', 'Rental income'),
+  ccb('ccb', 'Canada Child Benefit'),
+  ei('ei', 'Employment Insurance'),
+  maternity('maternity', 'EI maternity benefit'),
+  parental('parental', 'EI parental benefit'),
+  government('government', 'Other government benefit'),
+  pension('pension', 'Pension'),
+  other('other', 'Other income');
+
+  const IncomeType(this.code, this.label);
+  final String code;
+  final String label;
+
+  /// Pay for work, which a leave or job loss reduces.
+  bool get isWork => this == employee || this == selfEmployed;
+  bool get isBenefit =>
+      this == ccb ||
+      this == ei ||
+      this == maternity ||
+      this == parental ||
+      this == government;
+
+  static IncomeType parse(String code) => IncomeType.values
+      .firstWhere((t) => t.code == code, orElse: () => IncomeType.other);
+}
+
+enum LifeEventKind {
+  newborn('Newborn child'),
+  adoption('Adoption'),
+  maternity('Maternity leave'),
+  parental('Parental leave'),
+  unpaidLeave('Unpaid leave'),
+  reducedHours('Reduced hours'),
+  jobLoss('Job loss'),
+  newJob('New job'),
+  retirement('Retirement'),
+  other('Other');
+
+  const LifeEventKind(this.label);
+  final String label;
+
+  bool get isChild => this == newborn || this == adoption;
+  bool get isLeave =>
+      this == maternity || this == parental || this == unpaidLeave;
+}
+
+/// A dated change to one person's circumstances. It never rewrites their
+/// records: while it is in effect their pay from work is scaled, and removing
+/// it restores what was there before.
+class LifeEvent {
+  LifeEvent(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  LifeEventKind get kind => LifeEventKind.values.firstWhere(
+      (k) => k.name == _str(row['kind']),
+      orElse: () => LifeEventKind.other);
+  int get memberId => row['member_id']! as int;
+  int? get childId => _int(row['child_id']);
+
+  /// The one job affected; null means all of their work.
+  int? get incomeId => _int(row['income_id']);
+  DateTime get start =>
+      parseDate(row['start_date'] as String?) ?? DateTime.utc(2000);
+  DateTime? get end => parseDate(row['end_date'] as String?);
+
+  /// Share of regular pay the work itself still pays.
+  int get workPayPct => _int(row['work_pay_pct']) ?? 100;
+  int get topupPct => _int(row['topup_pct']) ?? 0;
+
+  /// Regular pay plus any employer top-up, never above the usual pay.
+  int get payPct =>
+      workPayPct + topupPct > 100 ? 100 : workPayPct + topupPct;
+  String get notes => _str(row['notes']);
+  bool get archived => _bool(row['archived']);
+
+  bool activeOn(DateTime day) =>
+      !start.isAfter(day) && (end == null || !end!.isBefore(day));
 }
 
 class Deduction {

@@ -39,6 +39,7 @@ class Store extends ChangeNotifier {
           } else {
             if (from < 3) await upgradeToVersion3(db);
             if (from < 4) await upgradeToVersion4(db);
+            if (from < 5) await upgradeToVersion5(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -59,7 +60,11 @@ class Store extends ChangeNotifier {
         r['key']! as String: r['value']?.toString() ?? '',
     };
     data = HouseholdData(
+      asOf: today,
       settings: settings,
+      lifeEvents: (await all('life_events', 'start_date, id'))
+          .map(LifeEvent.new)
+          .toList(),
       members: (await all('members')).map(Member.new).toList(),
       incomes: (await all('incomes')).map(Income.new).toList(),
       deductions: (await all('deductions')).map(Deduction.new).toList(),
@@ -165,7 +170,10 @@ class Store extends ChangeNotifier {
         if (table == 'members') 'account_owners': 'member_id = ?',
         if (table == 'accounts') 'account_owners': 'account_id = ?',
         if (table == 'accounts') 'mortgages': 'account_id = ?',
+        if (table == 'members') 'life_events': 'member_id = ?',
       };
+      // Benefits that exist only because of an event stop counting with it.
+      if (table == 'life_events') await _archiveEventIncomes(tx, id, true);
       for (final child in children.entries) {
         for (final row in await tx
             .query(child.key, where: child.value, whereArgs: [id])) {
@@ -180,8 +188,23 @@ class Store extends ChangeNotifier {
     await reload();
   }
 
-  Future<void> archive(String table, int id, {bool archived = true}) =>
-      save(table, {'id': id, 'archived': archived ? 1 : 0});
+  Future<void> _archiveEventIncomes(
+      DatabaseExecutor db, int eventId, bool archived) async {
+    for (final row in await db
+        .query('incomes', where: 'life_event_id = ?', whereArgs: [eventId])) {
+      await _write(db, 'incomes',
+          {'id': row['id'], 'archived': archived ? 1 : 0});
+    }
+  }
+
+  /// Archiving a life event also sets aside the incomes added for it, and
+  /// restoring brings both back.
+  Future<void> archive(String table, int id, {bool archived = true}) async {
+    if (table == 'life_events') {
+      await _db.transaction((tx) => _archiveEventIncomes(tx, id, archived));
+    }
+    await save(table, {'id': id, 'archived': archived ? 1 : 0});
+  }
 
   /// Makes [memberIds] the joint owners of an account, besides its main owner.
   Future<void> setJointOwners(int accountId, Iterable<int> memberIds) async {
@@ -300,6 +323,7 @@ class Store extends ChangeNotifier {
       'resp_years': 3,
       'policies': 3,
       'account_owners': 4,
+      'life_events': 5,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {

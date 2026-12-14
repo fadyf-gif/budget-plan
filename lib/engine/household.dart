@@ -32,9 +32,14 @@ class MemberPay {
     required this.rrspSavingsCents,
     required this.fhsaSavingsCents,
     required this.notes,
+    this.benefitNetCents = 0,
     this.estimate,
     this.input,
   });
+
+  /// The part of [netCents] that comes from benefits rather than work or
+  /// investments.
+  final int benefitNetCents;
 
   final Member member;
   final PaySource source;
@@ -194,6 +199,8 @@ class HouseholdData {
     this.tfsaMoves = const [],
     this.respYears = const [],
     List<Policy> policies = const [],
+    this.lifeEvents = const [],
+    this.asOf,
   })  : allMembers = members,
         allIncomes = incomes,
         allDeductions = deductions,
@@ -230,13 +237,77 @@ class HouseholdData {
   final List<Budget> allBudgets;
   final List<Goal> allGoals;
   final List<Policy> allPolicies;
+  final List<LifeEvent> lifeEvents;
+
+  /// The day incomes and life events are judged on. Null ignores dates.
+  final DateTime? asOf;
+
+  /// The same records seen on another day.
+  HouseholdData at(DateTime day, {int? withoutEvent}) => HouseholdData(
+        asOf: day,
+        settings: settings,
+        members: allMembers,
+        incomes: withoutEvent == null
+            ? allIncomes
+            : allIncomes
+                .where((i) => i.lifeEventId != withoutEvent)
+                .toList(),
+        deductions: allDeductions,
+        accounts: accounts,
+        accountOwners: accountOwners,
+        recurring: recurring,
+        budgets: allBudgets,
+        entries: entries,
+        goals: allGoals,
+        mortgages: mortgages,
+        positions: positions,
+        tfsaMoves: tfsaMoves,
+        respYears: respYears,
+        policies: allPolicies,
+        lifeEvents: withoutEvent == null
+            ? lifeEvents
+            : lifeEvents.where((e) => e.id != withoutEvent).toList(),
+      );
+
+  /// The share of their regular pay [income] still brings in.
+  int workPayPct(Income income) {
+    final day = asOf;
+    if (day == null || !income.type.isWork) return 100;
+    var pct = 100;
+    for (final e in lifeEvents) {
+      if (e.archived ||
+          e.memberId != income.memberId ||
+          !e.activeOn(day) ||
+          (e.incomeId != null && e.incomeId != income.id)) {
+        continue;
+      }
+      // A job that starts with or after the event is not the one it affects.
+      if (income.startDate != null && !income.startDate!.isBefore(e.start)) {
+        continue;
+      }
+      if (e.payPct < pct) pct = e.payPct;
+    }
+    return pct;
+  }
+
+  /// Monthly cash flow with and without one event, on the day it matters.
+  (CashFlow, CashFlow) eventImpact(LifeEvent event, DateTime today) {
+    final day = event.start.isAfter(today) ? event.start : today;
+    return (
+      at(day, withoutEvent: event.id).cashFlow(day),
+      at(day).cashFlow(day),
+    );
+  }
 
   /// The records that count: archived ones are left out of every calculation.
   late final List<Member> members =
       allMembers.where((m) => !m.archived).toList();
   late final Set<int> _activeIds = {for (final m in members) m.id};
   late final List<Income> incomes = allIncomes
-      .where((i) => !i.archived && _activeIds.contains(i.memberId))
+      .where((i) =>
+          !i.archived &&
+          _activeIds.contains(i.memberId) &&
+          (asOf == null || i.activeOn(asOf!)))
       .toList();
   late final List<Deduction> deductions = allDeductions
       .where((d) => !d.archived && _activeIds.contains(d.memberId))
@@ -451,18 +522,38 @@ class HouseholdData {
     var employment = 0;
     var other = 0;
     var selfEmployed = false;
+    // Amounts already after tax, or not taxed at all, go straight to net.
+    var settled = 0;
+    var settledBenefits = 0;
+    var taxedBenefits = 0;
+    var fullWork = 0;
+    var paidWork = 0;
     for (final i in own) {
       final base = i.hourly
           ? mulDivRound(i.amountCents, i.hoursX100 * 52, 100)
-          : i.amountCents;
-      if (i.employment == 'employee') {
-        employment += base + i.bonusCents;
-        other += i.otherTaxableCents;
+          : annualCents(i.amountCents, i.per);
+      final pct = workPayPct(i);
+      final full = base + i.bonusCents + i.otherTaxableCents;
+      final paid = mulDivRound(full, pct, 100);
+      if (i.type.isWork) {
+        fullWork += full;
+        paidWork += paid;
+      }
+      if (i.amountIsNet || !i.taxable) {
+        settled += paid;
+        if (i.type.isBenefit) settledBenefits += paid;
+      } else if (i.type == IncomeType.employee) {
+        employment += mulDivRound(base + i.bonusCents, pct, 100);
+        other += mulDivRound(i.otherTaxableCents, pct, 100);
       } else {
-        other += base + i.bonusCents + i.otherTaxableCents;
-        if (i.employment == 'self_employed') selfEmployed = true;
+        other += paid;
+        if (i.type.isBenefit) taxedBenefits += paid;
+        if (i.type == IncomeType.selfEmployed && paid > 0) selfEmployed = true;
       }
     }
+    // Payroll deductions and workplace savings shrink with the pay.
+    int withPay(int yearly) =>
+        fullWork == 0 ? yearly : mulDivRound(yearly, paidWork, fullWork);
 
     var payrollRrsp = 0;
     var personalRrsp = 0;
@@ -472,7 +563,7 @@ class HouseholdData {
     for (final a in openAccounts.where((a) => a.ownerId == member.id)) {
       if (a.kind == AccountKind.rrsp) {
         if (a.viaPayroll) {
-          payrollRrsp += a.annualContributionCents;
+          payrollRrsp += withPay(a.annualContributionCents);
         } else {
           personalRrsp += a.annualContributionCents;
         }
@@ -487,7 +578,7 @@ class HouseholdData {
     var pretax = 0;
     var aftertax = 0;
     for (final d in deductions.where((d) => d.memberId == member.id)) {
-      final yearly = annualCents(d.amountCents, d.frequency);
+      final yearly = withPay(annualCents(d.amountCents, d.frequency));
       if (d.pretax) {
         pretax += yearly;
       } else {
@@ -495,9 +586,14 @@ class HouseholdData {
       }
     }
 
-    final gross = employment + other;
-    final frequency =
-        own.isEmpty ? Frequency.biweekly : own.first.payFrequency;
+    final taxed = own
+        .where((i) => !i.amountIsNet && i.taxable && workPayPct(i) > 0)
+        .toList();
+    final gross = employment + other + settled;
+    final frequency = own.isEmpty
+        ? Frequency.biweekly
+        : (own.where((i) => i.type.isWork).firstOrNull ?? own.first)
+            .payFrequency;
     final input = PayInput(
       employmentCents: employment,
       otherTaxableCents: other,
@@ -506,11 +602,11 @@ class HouseholdData {
       aftertaxDeductionsCents: aftertax,
     );
 
-    final confirmed =
-        own.isNotEmpty && own.every((i) => i.netPerPayCents != null);
+    final confirmed = taxed.isNotEmpty &&
+        taxed.every((i) => i.netPerPayCents != null && workPayPct(i) == 100);
     final supported = member.province == PayrollEngine.supportedProvince;
     PayResult? estimate;
-    if (supported && !selfEmployed && gross > 0) {
+    if (supported && !selfEmployed && employment + other > 0) {
       estimate = PayrollEngine.calculate(input, year: year);
     }
 
@@ -518,13 +614,20 @@ class HouseholdData {
     int? net;
     if (confirmed) {
       source = PaySource.confirmed;
-      net = own.fold<int>(
-          0,
-          (s, i) =>
-              s + annualCents(i.netPerPayCents!, i.payFrequency));
+      net = settled +
+          taxed.fold<int>(
+              0,
+              (s, i) =>
+                  s + annualCents(i.netPerPayCents!, i.payFrequency));
     } else if (estimate != null) {
       source = PaySource.estimated;
-      net = estimate.netCents;
+      net = estimate.netCents + settled;
+    } else if (taxed.isEmpty && own.isNotEmpty) {
+      // Nothing left to work out tax on.
+      source = own.any((i) => i.isEstimate)
+          ? PaySource.estimated
+          : PaySource.confirmed;
+      net = settled;
     } else {
       source = PaySource.missing;
       if (own.isEmpty) {
@@ -538,6 +641,28 @@ class HouseholdData {
       } else {
         notes.add('Enter a salary or wage for ${member.name}.');
       }
+    }
+    if (own.any((i) => workPayPct(i) < 100)) {
+      notes.add(
+          'A life event reduces pay from work now. Figures show the current rate as a yearly amount, so the tax estimate is approximate.');
+    }
+
+    // Benefits left after their share of the tax.
+    var benefitNet = settledBenefits;
+    if (taxedBenefits > 0 && net != null) {
+      benefitNet += estimate == null
+          ? taxedBenefits
+          : estimate.netCents -
+              PayrollEngine.calculate(
+                      PayInput(
+                        employmentCents: employment,
+                        otherTaxableCents: other - taxedBenefits,
+                        payrollRrspCents: payrollRrsp,
+                        pretaxDeductionsCents: pretax,
+                        aftertaxDeductionsCents: aftertax,
+                      ),
+                      year: year)
+                  .netCents;
     }
 
     var rrspDeductible = payrollRrsp + personalRrsp;
@@ -588,6 +713,7 @@ class HouseholdData {
       rrspSavingsCents: rrspSavings,
       fhsaSavingsCents: fhsaSavings,
       notes: notes,
+      benefitNetCents: benefitNet,
       estimate: estimate,
       input: input,
     );
@@ -600,6 +726,7 @@ class HouseholdData {
       recurring.where((r) => r.activeOn(day));
 
   CashFlow cashFlow(DateTime today) {
+    if (asOf != null && asOf != today) return at(today).cashFlow(today);
     final pays = pay(today.year);
     var gross = 0;
     var net = 0;

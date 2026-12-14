@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 4;
+const schemaVersion = 5;
 
 const tables = [
-  'members', 'incomes', 'deductions', 'accounts', 'account_owners',
+  'members', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
   'tfsa_moves', 'resp_years', 'policies', 'settings', 'audit_log',
 ];
@@ -300,6 +300,39 @@ const _version4 = [
   BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
 ];
 
+/// Version 5 adds dated and non-employment income, and life events. It only
+/// adds, so an existing income keeps meaning a gross, taxable yearly amount.
+const _version5 = [
+  '''
+  CREATE TABLE life_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    child_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    income_id INTEGER,
+    start_date TEXT NOT NULL,
+    end_date TEXT CHECK(end_date IS NULL OR end_date >= start_date),
+    work_pay_pct INTEGER NOT NULL DEFAULT 100 CHECK(work_pay_pct BETWEEN 0 AND 100),
+    topup_pct INTEGER NOT NULL DEFAULT 0 CHECK(topup_pct BETWEEN 0 AND 100),
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  "ALTER TABLE incomes ADD COLUMN per TEXT NOT NULL DEFAULT 'annual'",
+  'ALTER TABLE incomes ADD COLUMN amount_net INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN taxable INTEGER NOT NULL DEFAULT 1',
+  'ALTER TABLE incomes ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN start_date TEXT',
+  'ALTER TABLE incomes ADD COLUMN end_date TEXT',
+  'ALTER TABLE incomes ADD COLUMN notes TEXT',
+  'ALTER TABLE incomes ADD COLUMN life_event_id INTEGER REFERENCES life_events(id) ON DELETE SET NULL',
+];
+
+Future<void> upgradeToVersion5(DatabaseExecutor db) async {
+  for (final statement in _version5) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion4(DatabaseExecutor db) async {
   for (final statement in _version4) {
     await db.execute(statement);
@@ -325,9 +358,14 @@ Future<void> createSchemaVersion3(DatabaseExecutor db) async {
   await upgradeToVersion3(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion4(DatabaseExecutor db) async {
   await createSchemaVersion3(db);
   await upgradeToVersion4(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion4(db);
+  await upgradeToVersion5(db);
 }
 
 const _v1Kinds = {

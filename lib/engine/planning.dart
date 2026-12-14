@@ -143,7 +143,11 @@ class Planning {
         .fold(0, (s, a) => s + math.max(0, data.balanceOf(a)));
 
     final variableIncome = data.incomes.any((i) => i.lowCents != null) ||
-        data.incomes.any((i) => i.employment != 'employee');
+        data.incomes.any((i) =>
+            i.temporary ||
+            i.type == IncomeType.selfEmployed ||
+            i.type == IncomeType.rental ||
+            i.type == IncomeType.other);
     stableIncome = !variableIncome;
     final earners = data.earners.length;
     final dependants =

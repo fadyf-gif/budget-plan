@@ -213,8 +213,11 @@ Future<int?> editMember(BuildContext context,
 }
 
 Future<int?> editIncome(BuildContext context, Member member,
-    {Income? income}) {
-  bool hourly(DbRow v) => v['basis'] == 'hourly';
+    {Income? income, DbRow preset = const {}}) {
+  IncomeType of(DbRow v) =>
+      IncomeType.parse(v['employment']?.toString() ?? 'employee');
+  bool work(DbRow v) => of(v).isWork;
+  bool hourly(DbRow v) => work(v) && v['basis'] == 'hourly';
   return _edit(
     context,
     table: 'incomes',
@@ -224,31 +227,64 @@ Future<int?> editIncome(BuildContext context, Member member,
       'label': 'Employment',
       'employment': 'employee',
       'basis': 'salary',
+      'per': 'annual',
       'frequency': 'biweekly',
+      'taxable': 1,
       'is_estimate': 1,
+      ...preset,
     },
-    prepare: (v) => {...v, 'member_id': member.id},
+    validate: (v) {
+      final start = v['start_date'] as String?;
+      final end = v['end_date'] as String?;
+      if (start != null && end != null && end.compareTo(start) < 0) {
+        return 'The end date is before the start date.';
+      }
+      return null;
+    },
+    prepare: (v) {
+      final type = of(v);
+      return {
+        ...v,
+        'member_id': member.id,
+        // The Child Benefit is never taxed; EI benefits always are.
+        if (type == IncomeType.ccb) 'taxable': 0,
+        if (type == IncomeType.ei ||
+            type == IncomeType.maternity ||
+            type == IncomeType.parental)
+          'taxable': 1,
+        if (!type.isWork) 'frequency': v['per'],
+        if (preset['life_event_id'] != null)
+          'life_event_id': preset['life_event_id'],
+      };
+    },
     fields: [
       const Field('label', 'Name of this income', FieldType.text,
           required: true, example: 'Hospital pharmacy'),
-      const Field('employment', 'Employment type', FieldType.choice,
+      Field('employment', 'Type of income', FieldType.choice,
           required: true,
-          why: 'Decides whether CPP and EI apply.',
-          options: [
-            ('employee', 'Employee'),
-            ('self_employed', 'Self-employed'),
-            ('pension', 'Pension'),
-            ('other', 'Other taxable income'),
-          ]),
-      const Field('basis', 'Paid by', FieldType.choice,
+          why: 'Decides which tax and payroll deductions apply.',
+          options: [for (final t in IncomeType.values) (t.code, t.label)]),
+      Field('basis', 'Paid by', FieldType.choice,
           required: true,
-          options: [('salary', 'Annual salary'), ('hourly', 'Hourly wage')]),
-      const Field('amount_cents', 'Gross salary or hourly wage', FieldType.money,
+          empty: 'salary',
+          options: const [
+            ('salary', 'Annual salary'),
+            ('hourly', 'Hourly wage')
+          ],
+          visible: work),
+      Field('amount_cents', 'Amount', FieldType.money,
           required: true,
           empty: 0,
-          why:
-              'Before tax. Yearly amount for a salary, or the rate for one hour.',
+          why: 'For pay: the yearly salary or the hourly rate.',
           example: '80000 or 32.50'),
+      Field('per', 'The amount is per', FieldType.choice,
+          required: true,
+          empty: 'annual',
+          options: [
+            for (final f in Frequency.values)
+              if (f != Frequency.custom) (f.name, f.label),
+          ],
+          visible: (v) => !work(v)),
       Field('hours_x100', 'Hours per week', FieldType.decimal,
           required: true,
           why: 'Turns the hourly wage into a yearly figure (52 weeks).',
@@ -256,29 +292,218 @@ Future<int?> editIncome(BuildContext context, Member member,
           min: 100,
           max: 16800,
           visible: hourly),
+      const Field('amount_net', 'This is the amount after deductions',
+          FieldType.toggle,
+          empty: 0,
+          why:
+              'Turn on to enter what actually arrives. No tax is estimated on it.'),
+      Field('taxable', 'This income is taxable', FieldType.toggle,
+          empty: 1,
+          visible: (v) => const {
+                IncomeType.rental,
+                IncomeType.government,
+                IncomeType.other,
+              }.contains(of(v))),
       Field('frequency', 'How often they are paid', FieldType.choice,
           required: true,
+          empty: 'biweekly',
           why: 'Used for the per-paycheque figure.',
-          options: _payFrequencies),
-      const Field('bonus_cents', 'Bonuses and commissions a year',
+          options: _payFrequencies,
+          visible: work),
+      Field('bonus_cents', 'Bonuses and commissions a year', FieldType.money,
+          empty: 0, why: 'Leave blank if none.', visible: work),
+      Field('other_taxable_cents', 'Other taxable income a year',
           FieldType.money,
-          empty: 0, why: 'Leave blank if none.'),
-      const Field('other_taxable_cents', 'Other taxable income a year',
-          FieldType.money,
-          empty: 0, why: 'Interest or rent, for example. No CPP or EI applies.'),
-      const Field('net_per_pay_cents', 'Take-home pay per paycheque (optional)',
-          FieldType.money,
-          why:
-              'From a pay stub. When every income has this, it replaces the estimate.'),
-      const Field('low_cents', 'Cautious yearly figure if pay varies',
+          empty: 0,
+          why: 'Small extras with this job. No CPP or EI applies.',
+          visible: work),
+      Field('net_per_pay_cents', 'Take-home pay per paycheque (optional)',
           FieldType.money,
           why:
-              'Optional. Marks the income as variable and lengthens the emergency target.'),
-      const Field('is_estimate', 'The gross amount is approximate',
+              'From a pay stub. When every income has this, it replaces the estimate.',
+          visible: (v) => work(v) && v['amount_net'] != 1),
+      const Field('start_date', 'Starts (optional)', FieldType.date),
+      const Field('end_date', 'Expected to end (optional)', FieldType.date),
+      const Field('temporary', 'This is temporary', FieldType.toggle,
+          empty: 0),
+      Field('low_cents', 'Cautious yearly figure if pay varies',
+          FieldType.money,
+          why:
+              'Optional. Marks the income as variable and lengthens the emergency target.',
+          visible: work),
+      const Field('is_estimate', 'The amount is approximate',
           FieldType.toggle,
           empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
+}
+
+/// Records a change in someone's circumstances, then offers the records that
+/// usually go with it. Nothing is assumed about eligibility or amounts.
+Future<void> editLifeEvent(BuildContext context, {LifeEvent? event}) async {
+  final store = AppScope.store(context);
+  final data = store.data;
+  if (data.members.isEmpty) {
+    toast(context, 'Add a household member first.');
+    return;
+  }
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  final jobs = [
+    for (final i in data.allIncomes)
+      if (!i.archived && i.type.isWork)
+        (i.id as Object, '${data.member(i.memberId)?.name}: ${i.label}'),
+  ];
+  LifeEventKind of(DbRow v) => LifeEventKind.values.firstWhere(
+      (k) => k.name == v['kind'],
+      orElse: () => LifeEventKind.other);
+  bool reduces(DbRow v) =>
+      of(v).isLeave ||
+      of(v) == LifeEventKind.reducedHours ||
+      of(v) == LifeEventKind.other;
+
+  final values = await showRecordForm(
+    context,
+    title: event == null ? 'Add a life event' : 'Edit life event',
+    initial: event?.row ??
+        {
+          'kind': LifeEventKind.maternity.name,
+          'member_id': data.members.first.id,
+          'start_date': isoDate(store.today),
+          'work_pay_pct': 0,
+        },
+    intro:
+        'This changes the figures only while it lasts. Your income records are not rewritten, and archiving the event undoes it.',
+    validate: (v) {
+      final end = v['end_date'] as String?;
+      if (end != null && end.compareTo(v['start_date']! as String) < 0) {
+        return 'The end date is before the start date.';
+      }
+      return null;
+    },
+    fields: [
+      Field('kind', 'What is happening?', FieldType.choice,
+          required: true,
+          options: [for (final k in LifeEventKind.values) (k.name, k.label)]),
+      Field('member_id', 'Household member', FieldType.choice,
+          required: true, options: people),
+      const Field('start_date', 'Starts', FieldType.date, required: true),
+      Field('end_date', 'Expected to end', FieldType.date,
+          visible: (v) =>
+              of(v) != LifeEventKind.retirement && !of(v).isChild),
+      Field('work_pay_pct', 'Pay still received from work, as a share of usual',
+          FieldType.whole,
+          suffix: '%',
+          required: true,
+          empty: 100,
+          min: 0,
+          max: 100,
+          why: 'Paid leave 100, unpaid 0, anything between for partial pay.',
+          visible: reduces),
+      Field('topup_pct', 'Employer top-up, as a share of usual pay',
+          FieldType.whole,
+          suffix: '%',
+          empty: 0,
+          min: 0,
+          max: 100,
+          visible: (v) =>
+              of(v) == LifeEventKind.maternity ||
+              of(v) == LifeEventKind.parental),
+      if (jobs.length > 1)
+        Field('income_id', 'Which job (optional)', FieldType.choice,
+            options: jobs, why: 'Not set means all of their work.'),
+      const Field('notes', 'Impact and notes (optional)', FieldType.text),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  final row = Map<String, Object?>.of(values);
+  final kind = of(row);
+  // Job loss and retirement end pay from work; a new job or a child alone
+  // changes none.
+  if (kind == LifeEventKind.jobLoss || kind == LifeEventKind.retirement) {
+    row['work_pay_pct'] = 0;
+  } else if (!reduces(row)) {
+    row['work_pay_pct'] = 100;
+  }
+  int? id;
+  await trySave(context, () async {
+    id = await store.save(
+        'life_events', {if (event != null) 'id': event.id, ...row});
+  });
+  if (id == null || event != null || !context.mounted) return;
+  await _followUp(context, kind, row, id!);
+}
+
+Future<void> _followUp(
+    BuildContext context, LifeEventKind kind, DbRow row, int eventId) async {
+  final data = AppScope.store(context).data;
+  final member = data.member(row['member_id'] as int?);
+  if (member == null) return;
+  Future<bool> offer(String title, String message) =>
+      confirm(context, title: title, message: message, action: 'Add');
+
+  if (kind.isChild) {
+    if (await offer('Add the child?',
+            'Adds them as a financial dependant of the household.') &&
+        context.mounted) {
+      final child = await editMember(context, role: MemberRole.dependant);
+      if (child != null && context.mounted) {
+        final store = AppScope.store(context);
+        await trySave(context,
+            () => store.save('life_events', {'id': eventId, 'child_id': child}));
+        if (context.mounted &&
+            await offer('Plan education savings?',
+                'Adds an RESP account for the child. Contributions are up to you.') &&
+            context.mounted) {
+          await editAccount(context, kind: AccountKind.resp);
+        }
+      }
+    }
+    if (context.mounted &&
+        await offer('Add a child benefit?',
+            'If you expect the Canada Child Benefit, enter the amount from your CRA notice. Nothing is assumed about eligibility or amount.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': 'Canada Child Benefit',
+        'employment': 'ccb',
+        'per': 'monthly',
+        'start_date': row['start_date'],
+        'life_event_id': eventId,
+      });
+    }
+    return;
+  }
+
+  final benefit = switch (kind) {
+    LifeEventKind.maternity => IncomeType.maternity,
+    LifeEventKind.parental => IncomeType.parental,
+    LifeEventKind.jobLoss || LifeEventKind.unpaidLeave => IncomeType.ei,
+    _ => null,
+  };
+  if (benefit != null) {
+    if (await offer('Add ${benefit.label}?',
+            'Enter the amount and dates from Service Canada if you expect to receive it. Nothing is assumed about eligibility. EI is taxable and has no CPP or EI deductions.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': benefit.label,
+        'employment': benefit.code,
+        'per': 'biweekly',
+        'temporary': 1,
+        'start_date': row['start_date'],
+        'end_date': row['end_date'],
+        'life_event_id': eventId,
+      });
+    }
+  } else if (kind == LifeEventKind.newJob) {
+    if (await offer('Add the new pay?',
+            'Set an end date on the previous job so both are not counted.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': 'New job',
+        'start_date': row['start_date'],
+      });
+    }
+  }
 }
 
 Future<int?> editDeduction(BuildContext context, Member member,
