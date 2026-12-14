@@ -14,7 +14,6 @@ import '../../engine/protection.dart';
 import '../../engine/registered_room.dart';
 import '../../ui/adviser_editors.dart';
 import '../../ui/editors.dart';
-import '../../ui/scope.dart';
 import '../../ui/widgets.dart';
 import 'common.dart';
 

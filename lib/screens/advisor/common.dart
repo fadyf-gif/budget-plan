@@ -77,10 +77,9 @@ class Details extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6),
               child: Text('Sources', style: context.text.labelMedium),
             ),
-            for (final id in sources)
-              if (referenceById(id) case final r?)
-                Text('${r.title} (${r.kind.label.toLowerCase()})',
-                    style: context.text.bodySmall),
+            for (final r in sources.map(referenceById))
+              Text('${r.title} (${r.kind.label.toLowerCase()})',
+                  style: context.text.bodySmall),
           ],
         ],
       );
@@ -140,3 +139,6 @@ class RecommendationCard extends StatelessWidget {
 }
 
 const gap = SizedBox(height: 12);
+
+/// A rate stored in basis points, for display.
+String rateText(int bps) => '${(bps / 100).toStringAsFixed(2)}%';
