@@ -47,11 +47,11 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 2 | | Equity per property and vehicle, net worth groups | Done |
 | 3 | v5 | Income types and dates, life events | Done |
 | 4 | v6 | Several supporters per dependant, rules enforced by triggers | Done |
-| 5 | v7 | Annual RRSP/TFSA review and prompts | In progress |
-| 6 | v7 | RESP beneficiaries (individual and family), goals, withdrawals | |
+| 5 | v7 | Annual RRSP/TFSA review and prompts | Done |
+| 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Tests passed, builds running |
 | 7 | | Compact comparison when creating a short-term goal | |
-| 8 | v8 | Contribution confirmations as transfers, reversal | |
-| 9 | v8 | Salary deposit account per earner | |
+| 8 | v9 | Contribution confirmations as transfers, reversal | |
+| 9 | v9 | Salary deposit account per earner | |
 | 10 | | PIN lock with secure storage | |
 | 11 | | Integration review, builds, report | |
 
@@ -106,18 +106,45 @@ Changed: `lib/data/{database,models,store}.dart` (schema 6),
 `lib/engine/household.dart`, `lib/screens/household.dart`,
 `lib/ui/editors.dart`, `test/dependants_test.dart` (new).
 
+## Stage 5 results
+
+Passed in run 49448604537: analyze with no issues, 90 tests and 13 screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 7),
+`lib/engine/{registered_prompts (new),registered_room,planning,household}.dart`,
+`lib/ui/{adviser_editors,prompts (new)}.dart`,
+`lib/screens/{overview,advisor/tax}.dart`,
+`test/registered_update_test.dart` (new), `test/advisor_journey_test.dart`.
+
+## Stage 6 results
+
+Schema 8. Analyze and tests passed; record the Android and Windows builds here.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{resp_funding (new),household,planning}.dart`,
+`lib/ui/{editors,adviser_editors}.dart`,
+`lib/screens/{wealth,advisor/commitments}.dart`,
+`test/resp_plans_test.dart` (new).
+
+Decisions to report: only "has a SIN" is stored, not the number; a family
+plan shares contributions equally between its children.
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
 ### 2026-12-14
-- Stages 1 to 4 done.
+- Stages 1 to 6 done.
 
 ## Next action
 
-Stage 5: push the schema 7 changes and `test/registered_update_test.dart`,
-then fix whatever CI reports.
+Stage 7: the comparison shown when a short-term goal is created.
+
+## Carried forward
+- Stage 10: offer to keep a child's SIN in the platform's secure storage
+  (never in the database, backups or history).
 
 ## Known errors
 
