@@ -23,15 +23,17 @@ class ContributionTracker extends StatelessWidget {
     final store = AppScope.store(context);
     final data = store.data;
     final today = store.today;
-    final planned = goal?.plannedCents ?? account!.contributionCents;
-    final frequency = goal?.frequency ?? account!.contributionFrequency;
-    final toId = goal?.savingAccountId ?? account!.id;
-    final fromId = goal?.fundingAccountId ?? account!.fundingAccountId;
+    final planned = goal != null ? goal!.plannedCents ?? 0 : account!.contributionCents;
+    final frequency =
+        goal != null ? goal!.frequency : account!.contributionFrequency;
+    final toId = goal != null ? goal!.savingAccountId : account!.id;
+    final fromId =
+        goal != null ? goal!.fundingAccountId : account!.fundingAccountId;
     if (account != null && account!.viaPayroll) return const SizedBox.shrink();
     final plan = trackContributions(data,
         goalId: goal?.id,
         accountId: account?.id,
-        start: goal?.planStart ?? account!.planStart,
+        start: goal != null ? goal!.planStart : account!.planStart,
         frequency: frequency,
         plannedCents: planned,
         today: today);
@@ -43,7 +45,7 @@ class ContributionTracker extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final shown = plan.intervals.reversed.take(12).toList();
-    final name = goal?.name ?? account!.name;
+    final name = goal != null ? goal!.name : account!.name;
 
     String label(PlanInterval i) =>
         '${niceDate(i.start)} · ${exactMoney(i.plannedCents)}';
