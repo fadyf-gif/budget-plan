@@ -27,7 +27,7 @@ class Setup {
 Future<Setup> setup({String kind = 'savings'}) async {
   final s = await memoryStore();
   final owner =
-      await s.save('members', {'name': 'Sam', 'role': 'earner', 'birth_year': 1990});
+      await s.save('members', {'name': 'Pat', 'role': 'earner', 'birth_year': 1991});
   final bank = await s.save('accounts', {
     'name': 'Chequing',
     'kind': 'chequing',
