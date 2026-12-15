@@ -5,9 +5,11 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
+import '../core/iterable.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/schedule.dart';
+import 'alternatives_dialog.dart';
 import 'forms.dart';
 import 'scope.dart';
 import 'widgets.dart';
@@ -1088,10 +1090,13 @@ Future<void> editEntry(BuildContext context, {Entry? entry}) async {
   );
 }
 
-Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
+Future<int?> editGoal(BuildContext context,
+    {Goal? goal, bool long = false}) async {
   final store = AppScope.store(context);
   final isLong = goal?.longTerm ?? long;
-  return _edit(
+  // The button that opened the form may be gone once the goal is saved.
+  final root = Navigator.of(context, rootNavigator: true).context;
+  final id = await _edit(
     context,
     table: 'goals',
     title: goal == null
@@ -1214,6 +1219,11 @@ Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
       ],
     ],
   );
+  if (goal == null && !isLong && id != null && root.mounted) {
+    final saved = store.data.goals.where((g) => g.id == id).firstOrNull;
+    if (saved != null) await showAlternatives(root, saved);
+  }
+  return id;
 }
 
 /// Short explanation of one person's take-home figure.

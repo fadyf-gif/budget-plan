@@ -289,20 +289,11 @@ class Planning {
     final people = <Retiree>[];
     var rrsp = 0;
     var other = 0;
-    var weighted = 0.0;
-    var weight = 0;
     var unassigned = 0;
     var yearlyRrsp = 0;
     var yearlyOther = 0;
 
-    bool retirementAccount(Account a) =>
-        a.kind == AccountKind.rrsp ||
-        a.kind == AccountKind.tfsa ||
-        a.kind == AccountKind.fhsa ||
-        a.kind == AccountKind.investment;
-
-    var assumedXeqt = false;
-    for (final a in data.openAccounts.where(retirementAccount)) {
+    for (final a in data.openAccounts.where(_isRetirement)) {
       final balance = math.max(0, data.balanceOf(a));
       if (a.kind == AccountKind.rrsp) {
         rrsp += balance;
@@ -311,14 +302,6 @@ class Planning {
         other += balance;
         yearlyOther += a.annualContributionCents;
       }
-      final holding = Holding.parse(a.holding);
-      if (holding == null && a.returnBps == null) assumedXeqt = true;
-      final net = a.returnBps != null
-          ? a.returnBps! - a.feeBps
-          : (holding ?? Holding.xeqt).netBps() - a.feeBps;
-      final w = balance + a.annualContributionCents;
-      weighted += net * w.toDouble();
-      weight += w;
       if (a.ownerId == null) unassigned += a.annualContributionCents;
     }
 
@@ -329,7 +312,7 @@ class Planning {
         continue;
       }
       var yearly = data.openAccounts
-          .where((a) => a.ownerId == m.id && retirementAccount(a))
+          .where((a) => a.ownerId == m.id && _isRetirement(a))
           .fold<int>(0, (s, a) => s + a.annualContributionCents);
       yearly += unassigned ~/ adults.length;
       yearly += matchFor(m).received;
@@ -370,10 +353,8 @@ class Planning {
           'Retirement spending: today\'s spending without mortgage and children\'s costs (${formatMoney(target, showCents: false)} a month). Set your own target to replace this estimate.');
     }
 
-    final nominal = weight == 0
-        ? Holding.xeqt.netBps()
-        : (weighted / weight).round();
-    if (assumedXeqt || weight == 0) {
+    final (bps: nominal, :assumedXeqt) = retirementReturn(data);
+    if (assumedXeqt) {
       assumptions.add(
           'Accounts without a stated investment are assumed to hold XEQT, your preferred investment.');
     }
@@ -441,6 +422,34 @@ class Planning {
         positions: data.positions.where((x) => x.memberId == m.id),
         birthYear: m.birthYear,
       );
+}
+
+bool _isRetirement(Account a) =>
+    a.kind == AccountKind.rrsp ||
+    a.kind == AccountKind.tfsa ||
+    a.kind == AccountKind.fhsa ||
+    a.kind == AccountKind.investment;
+
+/// The yearly return after fees expected of retirement savings, weighted by
+/// what each account holds and receives.
+({int bps, bool assumedXeqt}) retirementReturn(HouseholdData data) {
+  var weighted = 0.0;
+  var weight = 0;
+  var assumedXeqt = false;
+  for (final a in data.openAccounts.where(_isRetirement)) {
+    final holding = Holding.parse(a.holding);
+    if (holding == null && a.returnBps == null) assumedXeqt = true;
+    final net = a.returnBps != null
+        ? a.returnBps! - a.feeBps
+        : (holding ?? Holding.xeqt).netBps() - a.feeBps;
+    final w =
+        math.max(0, data.balanceOf(a)) + a.annualContributionCents;
+    weighted += net * w.toDouble();
+    weight += w;
+  }
+  return weight == 0
+      ? (bps: Holding.xeqt.netBps(), assumedXeqt: true)
+      : (bps: (weighted / weight).round(), assumedXeqt: assumedXeqt);
 }
 
 String _percent(int bps) => '${(bps / 100).toStringAsFixed(1)}%';

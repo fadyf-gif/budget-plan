@@ -5,6 +5,7 @@ import '../core/money.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../ui/charts.dart';
+import '../ui/alternatives_dialog.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -117,6 +118,8 @@ Widget _goalHeader(BuildContext context, Goal goal) => RecordTile(
         goal.archived ? 'Restore' : 'Archive': () =>
             setArchived(context, 'goals', goal.id, !goal.archived),
         'History': () => showHistory(context, 'goals', goal.id, goal.name),
+        if (!goal.longTerm)
+          'Other uses of this amount': () => showAlternatives(context, goal),
       },
     );
 
