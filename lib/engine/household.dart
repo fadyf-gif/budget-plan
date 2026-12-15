@@ -202,6 +202,8 @@ class HouseholdData {
     this.positions = const [],
     this.tfsaMoves = const [],
     this.rrspMoves = const [],
+    this.hbpPlans = const [],
+    this.hbpRepayments = const [],
     this.respYears = const [],
     List<Policy> policies = const [],
     this.lifeEvents = const [],
@@ -244,11 +246,20 @@ class HouseholdData {
   final List<TaxPosition> positions;
   final List<TfsaMove> tfsaMoves;
   final List<RrspMove> rrspMoves;
+  final List<HbpPlan> hbpPlans;
+  final List<HbpRepayment> hbpRepayments;
 
   /// RRSP contributions recorded for one person in one calendar year.
+  /// Deductible contributions only: money designated as an HBP repayment is
+  /// not an RRSP deduction, so it is left out here.
   int rrspRecorded(int memberId, int year) => rrspMoves
       .where((m) => m.memberId == memberId && m.date.year == year)
-      .fold(0, (s, m) => s + m.amountCents);
+      .fold(0, (s, m) => s + m.amountCents - hbpDesignated(m.id));
+
+  /// How much of one RRSP contribution is designated as HBP repayment.
+  int hbpDesignated(int moveId) => hbpRepayments
+      .where((r) => r.moveId == moveId)
+      .fold(0, (s, r) => s + r.amountCents);
   final List<RespYear> respYears;
 
   /// Everything stored, archived records included.
@@ -331,6 +342,8 @@ class HouseholdData {
         positions: positions,
         tfsaMoves: tfsaMoves,
         rrspMoves: rrspMoves,
+        hbpPlans: hbpPlans,
+        hbpRepayments: hbpRepayments,
         respYears: respYears,
         policies: allPolicies,
         supporters: supporters,

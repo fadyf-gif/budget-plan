@@ -15,6 +15,7 @@ import '../../engine/protection.dart';
 import '../../engine/registered_room.dart';
 import '../../ui/adviser_editors.dart';
 import '../../ui/editors.dart';
+import '../../ui/hbp_panel.dart';
 import '../../ui/prompts.dart';
 import '../../ui/widgets.dart';
 import 'common.dart';
@@ -119,6 +120,7 @@ class TaxView extends StatelessWidget {
               label: const Text('RRSP contribution'),
             ),
           ),
+          HbpPanel(m),
           const Divider(height: 24),
           Text('TFSA', style: context.text.titleSmall),
           Align(

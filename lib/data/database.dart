@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 11;
+const schemaVersion = 12;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
-  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'occurrences', 'settings', 'audit_log',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'occurrences', 'hbp_plans', 'hbp_repayments', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -506,6 +506,57 @@ const _version11 = [
   BEGIN SELECT RAISE(ABORT, 'This schedule has confirmed or skipped occurrences. Archive it instead.'); END''',
 ];
 
+/// Version 12 adds Home Buyers' Plan tracking beside RRSP contributions.
+const _version12 = [
+  '''
+  CREATE TABLE hbp_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    withdrawal_year INTEGER NOT NULL,
+    withdrawal_cents INTEGER NOT NULL CHECK(withdrawal_cents > 0),
+    first_repayment_year INTEGER,
+    cra_year INTEGER,
+    cra_balance_cents INTEGER,
+    cra_minimum_cents INTEGER,
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  // A repayment is an explicit designation of all or part of one RRSP
+  // contribution. The same dollars cannot be designated twice.
+  '''
+  CREATE TABLE hbp_repayments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER NOT NULL REFERENCES hbp_plans(id) ON DELETE CASCADE,
+    rrsp_move_id INTEGER NOT NULL REFERENCES rrsp_moves(id),
+    repayment_year INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0)
+  )''',
+  'CREATE INDEX idx_hbp_repayment_move ON hbp_repayments(rrsp_move_id)',
+  '''
+  CREATE TRIGGER hbp_designation_limit_insert BEFORE INSERT ON hbp_repayments
+  WHEN (SELECT COALESCE(SUM(amount_cents), 0) FROM hbp_repayments WHERE rrsp_move_id = NEW.rrsp_move_id) + NEW.amount_cents
+       > (SELECT amount_cents FROM rrsp_moves WHERE id = NEW.rrsp_move_id)
+  BEGIN SELECT RAISE(ABORT, 'That is more than the contribution has left to designate.'); END''',
+  '''
+  CREATE TRIGGER keep_hbp_designation BEFORE DELETE ON rrsp_moves
+  WHEN EXISTS (SELECT 1 FROM hbp_repayments WHERE rrsp_move_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'Part of this contribution is designated as an HBP repayment. Remove the designation first.'); END''',
+  '''
+  CREATE TRIGGER fix_hbp_designation BEFORE UPDATE OF amount_cents ON rrsp_moves
+  WHEN NEW.amount_cents < (SELECT COALESCE(SUM(amount_cents), 0) FROM hbp_repayments WHERE rrsp_move_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'Part of this contribution is designated as an HBP repayment. Remove the designation first.'); END''',
+  '''
+  CREATE TRIGGER keep_member_hbp BEFORE DELETE ON members
+  WHEN EXISTS (SELECT 1 FROM hbp_plans WHERE member_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
+];
+
+Future<void> upgradeToVersion12(DatabaseExecutor db) async {
+  for (final statement in _version12) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion11(DatabaseExecutor db) async {
   for (final statement in _version11) {
     await db.execute(statement);
@@ -608,9 +659,14 @@ Future<void> createSchemaVersion10(DatabaseExecutor db) async {
   await upgradeToVersion10(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion11(DatabaseExecutor db) async {
   await createSchemaVersion10(db);
   await upgradeToVersion11(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion11(db);
+  await upgradeToVersion12(db);
 }
 
 const _v1Kinds = {

@@ -548,6 +548,37 @@ class RrspMove {
   String get notes => _str(row['notes']);
 }
 
+/// Money taken from an RRSP under the Home Buyers' Plan.
+class HbpPlan {
+  HbpPlan(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  int get withdrawalYear => _int(row['withdrawal_year']) ?? 0;
+  int get withdrawalCents => _int(row['withdrawal_cents']) ?? 0;
+
+  /// Set only when CRA confirms a different year.
+  int? get firstRepaymentOverride => _int(row['first_repayment_year']);
+  int? get craYear => _int(row['cra_year']);
+
+  /// What CRA says is still to repay at the start of [craYear].
+  int? get craBalanceCents => _int(row['cra_balance_cents']);
+  int? get craMinimumCents => _int(row['cra_minimum_cents']);
+  String get notes => _str(row['notes']);
+  bool get archived => _bool(row['archived']);
+}
+
+/// All or part of one RRSP contribution designated as an HBP repayment.
+class HbpRepayment {
+  HbpRepayment(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get planId => row['plan_id']! as int;
+  int get moveId => row['rrsp_move_id']! as int;
+  int get year => _int(row['repayment_year']) ?? 0;
+  int get amountCents => _int(row['amount_cents']) ?? 0;
+}
+
 class TfsaMove {
   TfsaMove(this.row);
   final DbRow row;

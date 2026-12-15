@@ -5,6 +5,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 
 import '../core/dates.dart';
 import '../core/iterable.dart';
+import '../core/money.dart';
 import '../engine/household.dart';
 import 'database.dart';
 import 'models.dart';
@@ -47,6 +48,7 @@ class Store extends ChangeNotifier {
             if (from < 9) await upgradeToVersion9(db);
             if (from < 10) await upgradeToVersion10(db);
             if (from < 11) await upgradeToVersion11(db);
+            if (from < 12) await upgradeToVersion12(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -69,6 +71,12 @@ class Store extends ChangeNotifier {
     data = HouseholdData(
       asOf: today,
       settings: settings,
+      hbpPlans: (await all('hbp_plans', 'withdrawal_year, id'))
+          .map(HbpPlan.new)
+          .toList(),
+      hbpRepayments: (await all('hbp_repayments', 'repayment_year, id'))
+          .map(HbpRepayment.new)
+          .toList(),
       contributions: (await all('contributions', 'occurred_on, id'))
           .map(Contribution.new)
           .toList(),
@@ -464,6 +472,54 @@ class Store extends ChangeNotifier {
       }
       await _write(tx, 'contributions',
           {'id': id, 'status': 'reversed', 'reversal_entry_id': reversal});
+    });
+    await reload();
+  }
+
+  // ---- Home Buyers' Plan ---------------------------------------------------
+
+  /// Designates all or part of an existing RRSP contribution as a repayment
+  /// for [year]. Never automatic, and the same dollars cannot be counted twice.
+  Future<int> designateHbpRepayment({
+    required int planId,
+    required int moveId,
+    required int year,
+    required int cents,
+  }) async {
+    if (cents <= 0) throw StateError('Enter an amount above zero.');
+    final plan = data.hbpPlans.where((p) => p.id == planId).firstOrNull;
+    final move = data.rrspMoves.where((m) => m.id == moveId).firstOrNull;
+    if (plan == null || move == null) throw StateError('That record is missing.');
+    if (plan.archived) throw StateError('This plan is archived.');
+    if (plan.memberId != move.memberId) {
+      throw StateError('The contribution belongs to someone else.');
+    }
+    if (year < plan.withdrawalYear) {
+      throw StateError('That year is before the withdrawal.');
+    }
+    final left = move.amountCents - data.hbpDesignated(moveId);
+    if (cents > left) {
+      throw StateError(
+          'Only ${formatMoney(left)} of that contribution is left to designate.');
+    }
+    final id = await _db.transaction((tx) => _write(tx, 'hbp_repayments', {
+          'plan_id': planId,
+          'rrsp_move_id': moveId,
+          'repayment_year': year,
+          'amount_cents': cents,
+        }));
+    await reload();
+    return id;
+  }
+
+  /// Takes the designation off. The contribution stays, and counts as an
+  /// ordinary RRSP contribution again. The change is kept in the history.
+  Future<void> removeHbpDesignation(int id) async {
+    await _db.transaction((tx) async {
+      final before = await _find(tx, 'hbp_repayments', id);
+      if (before == null) return;
+      await tx.delete('hbp_repayments', where: 'id = ?', whereArgs: [id]);
+      await _log(tx, 'hbp_repayments', id, 'deleted', before, null);
     });
     await reload();
   }
@@ -957,6 +1013,8 @@ class Store extends ChangeNotifier {
       'resp_beneficiaries': 8,
       'contributions': 9,
       'occurrences': 11,
+      'hbp_plans': 12,
+      'hbp_repayments': 12,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {
