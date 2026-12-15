@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 8;
+const schemaVersion = 9;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
-  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'settings', 'audit_log',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -399,6 +399,58 @@ const _version8 = [
   )''',
 ];
 
+/// Version 9 adds confirmed contributions, the money that actually moved for
+/// a savings goal or a planned investment.
+final _version9 = [
+  'ALTER TABLE goals ADD COLUMN plan_start TEXT',
+  'ALTER TABLE accounts ADD COLUMN plan_start TEXT',
+  '''
+  CREATE TABLE contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id INTEGER REFERENCES goals(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    period_start TEXT NOT NULL,
+    planned_cents INTEGER NOT NULL,
+    actual_cents INTEGER NOT NULL CHECK(actual_cents > 0),
+    occurred_on TEXT NOT NULL,
+    entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    created_entry INTEGER NOT NULL DEFAULT 1,
+    reversal_entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'done' CHECK(status IN ('done','reversed')),
+    tfsa_move_id INTEGER,
+    rrsp_move_id INTEGER,
+    resp_added TEXT
+  )''',
+  // One confirmation per interval, so money is never deducted twice.
+  "CREATE UNIQUE INDEX one_goal_contribution ON contributions(goal_id, period_start) WHERE status = 'done' AND goal_id IS NOT NULL",
+  "CREATE UNIQUE INDEX one_plan_contribution ON contributions(account_id, period_start) WHERE status = 'done' AND goal_id IS NULL",
+  // A transaction behind a confirmation changes only by undoing it.
+  '''
+  CREATE TRIGGER keep_contribution_entry BEFORE DELETE ON entries
+  WHEN $_behindContribution
+  BEGIN SELECT RAISE(ABORT, 'This transaction belongs to a confirmed contribution. Undo the contribution instead.'); END''',
+  '''
+  CREATE TRIGGER fix_contribution_entry BEFORE UPDATE OF account_id, destination_account_id, entry_type, amount_cents, occurred_on ON entries
+  WHEN $_behindContribution
+  BEGIN SELECT RAISE(ABORT, 'This transaction belongs to a confirmed contribution. Undo the contribution instead.'); END''',
+  '''
+  CREATE TRIGGER keep_goal_history BEFORE DELETE ON goals
+  WHEN EXISTS (SELECT 1 FROM contributions WHERE goal_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This goal has contribution history. Archive it instead.'); END''',
+];
+
+const _behindContribution = '''
+EXISTS (SELECT 1 FROM contributions c WHERE
+  (c.entry_id = OLD.id AND (c.created_entry = 1 OR c.status = 'done'))
+  OR c.reversal_entry_id = OLD.id)''';
+
+Future<void> upgradeToVersion9(DatabaseExecutor db) async {
+  for (final statement in _version9) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion8(DatabaseExecutor db) async {
   for (final statement in _version8) {
     await db.execute(statement);
@@ -468,9 +520,14 @@ Future<void> createSchemaVersion7(DatabaseExecutor db) async {
   await upgradeToVersion7(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion8(DatabaseExecutor db) async {
   await createSchemaVersion7(db);
   await upgradeToVersion8(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion8(db);
+  await upgradeToVersion9(db);
 }
 
 const _v1Kinds = {

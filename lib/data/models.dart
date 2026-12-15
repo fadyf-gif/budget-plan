@@ -274,6 +274,9 @@ class Account {
   int? get rateBps => _int(row['rate_bps']);
   int? get minPaymentCents => _int(row['min_payment_cents']);
 
+  /// Since when planned contributions are being tracked.
+  DateTime? get planStart => parseDate(row['plan_start'] as String?);
+
   /// An RESP for several children.
   bool get familyPlan => _str(row['resp_plan']) == 'family';
   int? get fundingAccountId => _int(row['funding_account_id']);
@@ -378,6 +381,30 @@ class Entry {
       parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
 }
 
+/// Money actually set aside for one interval of a goal or investment plan.
+class Contribution {
+  Contribution(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+
+  /// Null for an account's own regular contribution.
+  int? get goalId => _int(row['goal_id']);
+
+  /// The account the money went into.
+  int get accountId => row['account_id']! as int;
+  int? get fromAccountId => _int(row['from_account_id']);
+  DateTime get periodStart =>
+      parseDate(row['period_start'] as String?) ?? DateTime.utc(2000);
+  int get plannedCents => _int(row['planned_cents']) ?? 0;
+  int get actualCents => _int(row['actual_cents']) ?? 0;
+  DateTime get date =>
+      parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  int? get entryId => _int(row['entry_id']);
+  int? get reversalEntryId => _int(row['reversal_entry_id']);
+  bool get createdEntry => _bool(row['created_entry']);
+  bool get done => _str(row['status']) == 'done';
+}
+
 class Goal {
   Goal(this.row);
   final DbRow row;
@@ -387,6 +414,10 @@ class Goal {
   String get category => _str(row['category']);
   int get targetCents => _int(row['target_cents']) ?? 0;
   int get savedCents => _int(row['saved_cents']) ?? 0;
+
+  int? get fundingAccountId => _int(row['funding_account_id']);
+  int? get savingAccountId => _int(row['saving_account_id']);
+  DateTime? get planStart => parseDate(row['plan_start'] as String?);
   DateTime? get targetDate => parseDate(row['target_date'] as String?);
   Frequency get frequency => Frequency.parse(_str(row['frequency']));
 

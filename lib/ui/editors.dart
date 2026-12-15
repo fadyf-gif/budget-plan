@@ -725,7 +725,7 @@ Future<int?> editAccount(BuildContext context,
               for (final a in data.openAccounts)
                 if (a.kind.isCashLike) (a.id as Object, a.name),
             ],
-            visible: (v) => of(v) == AccountKind.resp),
+            visible: (v) => of(v).isInvestment),
       Field('expected_grant_cents', 'Grant you expect a year (optional)',
           FieldType.money,
           why: 'Leave blank to use the estimate.',
@@ -1185,6 +1185,14 @@ Future<int?> editGoal(BuildContext context,
             options: [
               for (final a in store.data.openAccounts)
                 if (a.kind.isCashLike) (a.id as Object, a.name),
+            ]),
+      if (store.data.openAccounts.any((a) => !a.kind.isLiability))
+        Field('saving_account_id', 'Money is kept in (optional)',
+            FieldType.choice,
+            why: 'Confirmed contributions are moved into this account.',
+            options: [
+              for (final a in store.data.openAccounts)
+                if (!a.kind.isLiability) (a.id as Object, a.name),
             ]),
       const Field('notes', 'Notes (optional)', FieldType.text),
       if (!isLong)

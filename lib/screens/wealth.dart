@@ -8,6 +8,7 @@ import '../engine/registered.dart';
 import '../engine/tax_tables.dart';
 import '../ui/adviser_editors.dart';
 import '../ui/breakdown.dart';
+import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -351,6 +352,7 @@ class AccountCard extends StatelessWidget {
       ...facts,
       const SizedBox(height: 6),
       for (final n in notes) Text(n, style: context.text.bodySmall),
+      ContributionTracker(account: a),
     ];
   }
 }

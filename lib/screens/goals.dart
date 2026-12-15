@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../engine/household.dart';
 import '../ui/charts.dart';
 import '../ui/alternatives_dialog.dart';
+import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -208,6 +209,7 @@ class SavingsGoalCard extends StatelessWidget {
           if (goal.interestBps > 0)
             Text('Includes ${goal.interestBps / 100}% interest, as you entered.',
                 style: context.text.bodySmall),
+          ContributionTracker(goal: goal),
         ],
       ),
     );
@@ -255,6 +257,7 @@ class _InvestmentGoalCardState extends State<InvestmentGoalCard> {
           Fact('Contribution (${saved.frequency.label.toLowerCase()})',
               exactMoney(planned)),
           Fact('Time horizon', '${saved.years} years'),
+          ContributionTracker(goal: saved),
           const Divider(),
           Fact('Total contributions', money(moderate.contributedCents)),
           Fact('Estimated growth', money(moderate.growthCents)),

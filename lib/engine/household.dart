@@ -192,6 +192,7 @@ class HouseholdData {
     required this.recurring,
     required List<Budget> budgets,
     required this.entries,
+    this.contributions = const [],
     required List<Goal> goals,
     this.accountOwners = const [],
     this.mortgages = const [],
@@ -245,6 +246,7 @@ class HouseholdData {
   final List<Deduction> allDeductions;
   final List<Budget> allBudgets;
   final List<Goal> allGoals;
+  final List<Contribution> contributions;
   final List<Policy> allPolicies;
   final List<LifeEvent> lifeEvents;
   final List<Supporter> supporters;
@@ -310,6 +312,7 @@ class HouseholdData {
         budgets: allBudgets,
         entries: entries,
         goals: allGoals,
+        contributions: contributions,
         mortgages: mortgages,
         positions: positions,
         tfsaMoves: tfsaMoves,
