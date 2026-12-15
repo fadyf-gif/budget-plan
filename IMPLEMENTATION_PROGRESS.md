@@ -51,8 +51,8 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Done |
 | 7 | | Compact comparison when creating a short-term goal | Done |
 | 8 | v9 | Contribution confirmations as transfers, reversal | Done |
-| 9 | v10 | Salary deposit account per earner | |
-| 10 | | PIN lock with secure storage | |
+| 9 | v10 | Salary deposit account per earner | Done |
+| 10 | | PIN lock with secure storage | Done |
 | 11 | | Integration review, builds, report | |
 
 Rules: migrations only add or copy, never drop data; a copy of the old database
@@ -153,6 +153,23 @@ interval can then be confirmed again. Transactions behind confirmations cannot b
 deleted; goals with contribution history are archived, not deleted. Future intervals are not
 listed. Custom schedules and payroll-deducted accounts are not tracked.
 
+## Stage 9 results
+
+Schema 10. Run 49494185092: analyze clean, 115 tests + 13 screen renders, Android and Windows builds passed.
+`accounts.salary_member_id/salary_income_id` with unique indexes (one account per earner and per job),
+chequing-only and job-owner triggers; marking an account moves the mark; deposits are never counted as pay.
+
+## Stage 10 results
+
+No schema change. Run 49541311480: analyze clean, 125 tests + 13 screen renders, Android APK and emulator test,
+Windows build passed. `lib/services/{passcode,privacy}.dart`, `lib/ui/lock_screen.dart`, `test/passcode_test.dart`,
+`tool/prepare_platforms.py` (Android minSdk 23 and a FLAG_SECURE channel in the generated runner).
+
+Limits, stated honestly: only a salted PBKDF2 hash is kept, in platform secure storage; the database file is not
+encrypted; 4 digits are guessable, so mistakes are slowed (30 s doubling after 5). Forgotten passcode: remove it after a
+24-hour wait, data kept. Hiding from screenshots and recent apps is Android only (checked by build, not on a device);
+on Windows the app covers its own content when it loses focus. Not done: storing a child's SIN (only "has a SIN" is kept).
+
 ## Sessions
 
 ### 2026-12-13
@@ -163,12 +180,8 @@ listed. Custom schedules and payroll-deducted accounts are not tracked.
 
 ## Next action
 
-Stage 9: chequing account salary designation (schema 9 is current; add to it only if needed, else schema 10).
-
-## Carried forward
-- Stage 10: offer to keep a child's SIN in the platform's secure storage
-  (never in the database, backups or history).
+Stage 11 summary delivered in docs/EXPANSION_REPORT.md; open the pull request. Nothing else pending.
 
 ## Known errors
 
-None.
+None known. Screens are checked by automated layout tests only, not by hand on a tablet.
