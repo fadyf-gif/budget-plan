@@ -4,6 +4,8 @@ import '../core/dates.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/insights.dart';
+import '../engine/occurrences.dart';
+import '../ui/due_review.dart';
 import '../ui/breakdown.dart';
 import '../ui/charts.dart';
 import '../ui/editors.dart';
@@ -103,6 +105,23 @@ class _OverviewPageState extends State<OverviewPage> {
         ),
       ],
       children: [
+        if (groupDue(data, today).count > 0) ...[
+          Panel(
+            title: 'Waiting for your confirmation',
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.notifications_active_outlined),
+              title: Text(
+                  '${groupDue(data, today).count} scheduled ${groupDue(data, today).count == 1 ? 'item is' : 'items are'} due'),
+              subtitle: const Text(
+                  'Nothing changes in your accounts until you confirm.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const DueReviewPage())),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (missing.isNotEmpty) ...[
           Panel(
             title: 'Finish setting up',

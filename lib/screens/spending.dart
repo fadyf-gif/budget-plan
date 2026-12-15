@@ -4,6 +4,8 @@ import '../core/dates.dart';
 import '../data/models.dart';
 import '../engine/schedule.dart';
 import '../ui/adviser_editors.dart';
+import '../engine/occurrences.dart';
+import '../ui/due_review.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -94,14 +96,33 @@ class _SpendingPageState extends State<SpendingPage> {
         const SizedBox(height: 12),
       ],
       Panel(
-        title: 'Recurring payments',
-        action: FilledButton.icon(
-          onPressed: () => editRecurring(context),
-          icon: const Icon(Icons.add),
-          label: const Text('Add'),
-        ),
+        title: 'Recurring payments and income',
+        action: Wrap(spacing: 8, children: [
+          OutlinedButton.icon(
+            onPressed: () => editRecurring(context, income: true),
+            icon: const Icon(Icons.add),
+            label: const Text('Income'),
+          ),
+          FilledButton.icon(
+            onPressed: () => editRecurring(context),
+            icon: const Icon(Icons.add),
+            label: const Text('Payment'),
+          ),
+        ]),
         child: Column(
           children: [
+            if (groupDue(data, AppScope.store(context).today).count > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: Text(
+                    '${groupDue(data, AppScope.store(context).today).count} waiting for your confirmation'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const DueReviewPage())),
+              ),
+            for (final r in data.recurringIncome.where((r) => _archived || !r.archived))
+              RecurringTile(r),
             if (data.recurring.length > 1)
               SearchBox(onChanged: (v) => setState(() => _billSearch = v)),
             if (shown.isEmpty)
@@ -159,10 +180,10 @@ class _SpendingPageState extends State<SpendingPage> {
                 amount:
                     '${e.type == 'expense' ? '- ' : (e.type == 'income' ? '+ ' : '')}${exactMoney(e.amountCents)}',
                 onEdit: () => editEntry(context, entry: e),
-                onDelete: () => deleteRecord(
-                    context, 'entries', e.id, e.description,
-                    consequence: 'The account balance changes back.'),
+                tags: [if (e.occurrenceId != null) 'From schedule'],
+                onDelete: () => _deleteEntry(context, e),
                 menu: {
+                  'Reverse': () => _reverse(context, e),
                   'History': () =>
                       showHistory(context, 'entries', e.id, e.description),
                 },
@@ -170,7 +191,49 @@ class _SpendingPageState extends State<SpendingPage> {
           ],
         ),
       ),
+      if (data.voidedEntries.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Panel(
+          title: 'Reversed transactions',
+          note: 'Kept for your records. They no longer count in any balance or report.',
+          child: Column(
+            children: [
+              for (final e in data.voidedEntries)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(e.description),
+                  subtitle: Text(
+                      '${niceDate(e.date)} · ${data.account(e.accountId)?.name ?? ''} · reversed ${e.voidedOn == null ? '' : niceDate(e.voidedOn!)}'),
+                  trailing: Text(exactMoney(e.amountCents)),
+                ),
+            ],
+          ),
+        ),
+      ],
     ];
+  }
+
+  Future<void> _reverse(BuildContext context, Entry e) async {
+    final store = AppScope.store(context);
+    final ok = await confirm(context,
+        title: 'Reverse ${e.description}?',
+        message:
+            'The account balance goes back as if it was never recorded. The transaction stays in your history${e.occurrenceId == null ? '' : ', and the scheduled item returns to your review list'}.',
+        action: 'Reverse');
+    if (ok && context.mounted) {
+      await trySave(context, () => store.reverseEntry(e.id));
+    }
+  }
+
+  Future<void> _deleteEntry(BuildContext context, Entry e) {
+    final store = AppScope.store(context);
+    if (store.deleteBlocker('entries', e.id) != null &&
+        e.occurrenceId != null) {
+      return _reverse(context, e);
+    }
+    return deleteRecord(context, 'entries', e.id, e.description,
+        consequence: 'The account balance changes back.');
   }
 }
 
@@ -187,12 +250,18 @@ class RecurringTile extends StatelessWidget {
     Future<void> flag(String column, bool value) => trySave(context, () async {
           await store.save('recurring', {'id': r.id, column: value ? 1 : 0});
         });
+    final amountText = r.isIncome
+        ? '${exactMoney(r.amountCents)} each time'
+        : null;
     final every = r.frequency == Frequency.custom
         ? 'Every ${r.every} ${r.unit.label}'
         : r.frequency.label;
     return RecordTile(
       title: r.name,
       tags: [
+        if (r.isIncome) 'Income',
+        if (r.cancelled) 'Cancelled',
+        if (r.trackFrom != null) 'Confirms each time',
         if (r.paused) 'Paused',
         if (r.archived) 'Archived',
         if (r.variable) 'Varies',
@@ -200,13 +269,17 @@ class RecurringTile extends StatelessWidget {
       ],
       subtitle:
           '${r.category} · $every${next.isEmpty ? '' : ' · next ${niceDate(next.first)}'}',
-      amount: r.frequency == Frequency.monthly
+      amount: amountText ?? (r.frequency == Frequency.monthly
           ? '${exactMoney(r.amountCents)} a month'
-          : '${exactMoney(r.amountCents)} · ${money(monthlyFromAnnual(r.annual))} a month',
-      onEdit: () => editRecurring(context, payment: r),
+          : '${exactMoney(r.amountCents)} · ${money(monthlyFromAnnual(r.annual))} a month'),
+      onEdit: () => editRecurring(context, payment: r, income: r.isIncome),
       onDelete: () => deleteRecord(context, 'recurring', r.id, r.name),
       menu: {
-        r.paused ? 'Resume' : 'Pause': () => flag('paused', !r.paused),
+        r.paused ? 'Resume' : 'Pause': () =>
+            trySave(context, () => store.setSchedulePaused(r.id, !r.paused)),
+        r.cancelled ? 'Restore schedule' : 'Cancel future occurrences': () =>
+            trySave(context,
+                () => store.setScheduleCancelled(r.id, !r.cancelled)),
         r.archived ? 'Restore' : 'Archive': () => flag('archived', !r.archived),
         'History': () => showHistory(context, 'recurring', r.id, r.name),
       },

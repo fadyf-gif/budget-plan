@@ -24,6 +24,12 @@ const variableCategories = [
 
 const incomeCategories = ['Pay', 'Benefits', 'Interest', 'Other income'];
 
+/// What a recurring income schedule can be.
+const recurringIncomeTypes = [
+  'Salary', 'Rental income', 'Canada Child Benefit', 'Employment Insurance',
+  'Maternity or parental benefits', 'Pension', 'Other income',
+];
+
 enum MemberRole {
   earner('Income earner'),
   dependant('Financial dependant'),
@@ -321,6 +327,13 @@ class Recurring {
   bool get variable => _bool(row['variable']);
   bool get paused => _bool(row['paused']);
   bool get archived => _bool(row['archived']);
+  bool get cancelled => _bool(row['cancelled']);
+  bool get isIncome => _str(row['direction']) == 'income';
+
+  /// The first day confirmations are asked for; null when not confirmed.
+  DateTime? get trackFrom => parseDate(row['track_from'] as String?);
+  DateTime? get generatedThrough =>
+      parseDate(row['generated_through'] as String?);
 
   /// The debt this payment pays down.
   int? get debtAccountId => _int(row['debt_account_id']);
@@ -337,12 +350,13 @@ class Recurring {
   bool activeOn(DateTime day) =>
       !paused &&
       !archived &&
+      !cancelled &&
       (startDate == null || !startDate!.isAfter(day)) &&
       (endDate == null || !endDate!.isBefore(day));
 
   List<DateTime> datesBetween(DateTime from, DateTime to) {
     final anchor = paymentDate ?? startDate;
-    if (anchor == null || paused || archived) return const [];
+    if (anchor == null || paused || archived || cancelled) return const [];
     return occurrences(
       anchor: anchor,
       frequency: frequency,
@@ -383,6 +397,27 @@ class Entry {
   String get category => _str(row['category']);
   DateTime get date =>
       parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  bool get voided => _bool(row['voided']);
+  DateTime? get voidedOn => parseDate(row['voided_on'] as String?);
+
+  /// The scheduled occurrence this transaction confirmed, if any.
+  int? get occurrenceId => _int(row['occurrence_id']);
+}
+
+/// One due date of a recurring schedule, waiting for the household to say
+/// what really happened.
+class Occurrence {
+  Occurrence(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get recurringId => row['recurring_id']! as int;
+  DateTime get due =>
+      parseDate(row['due_on'] as String?) ?? DateTime.utc(2000);
+  int get expectedCents => _int(row['expected_cents']) ?? 0;
+  String get status => _str(row['status'], 'pending');
+  bool get pending => status == 'pending';
+  DateTime? get remindOn => parseDate(row['remind_on'] as String?);
+  int? get entryId => _int(row['entry_id']);
 }
 
 /// Money actually set aside for one interval of a goal or investment plan.
@@ -511,6 +546,37 @@ class RrspMove {
       parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
   int get amountCents => _int(row['amount_cents']) ?? 0;
   String get notes => _str(row['notes']);
+}
+
+/// Money taken from an RRSP under the Home Buyers' Plan.
+class HbpPlan {
+  HbpPlan(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  int get withdrawalYear => _int(row['withdrawal_year']) ?? 0;
+  int get withdrawalCents => _int(row['withdrawal_cents']) ?? 0;
+
+  /// Set only when CRA confirms a different year.
+  int? get firstRepaymentOverride => _int(row['first_repayment_year']);
+  int? get craYear => _int(row['cra_year']);
+
+  /// What CRA says is still to repay at the start of [craYear].
+  int? get craBalanceCents => _int(row['cra_balance_cents']);
+  int? get craMinimumCents => _int(row['cra_minimum_cents']);
+  String get notes => _str(row['notes']);
+  bool get archived => _bool(row['archived']);
+}
+
+/// All or part of one RRSP contribution designated as an HBP repayment.
+class HbpRepayment {
+  HbpRepayment(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get planId => row['plan_id']! as int;
+  int get moveId => row['rrsp_move_id']! as int;
+  int get year => _int(row['repayment_year']) ?? 0;
+  int get amountCents => _int(row['amount_cents']) ?? 0;
 }
 
 class TfsaMove {

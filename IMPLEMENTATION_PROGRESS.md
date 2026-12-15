@@ -170,6 +170,33 @@ encrypted; 4 digits are guessable, so mistakes are slowed (30 s doubling after 5
 24-hour wait, data kept. Hiding from screenshots and recent apps is Android only (checked by build, not on a device);
 on Windows the app covers its own content when it loses focus. Not done: storing a child's SIN (only "has a SIN" is kept).
 
+## Brief 4: recurring transactions and HBP tracking (branch redesign/recurring)
+
+Schema v11 (occurrences; recurring direction/cancelled/track_from; reversible entries) and v12 (hbp_plans,
+hbp_repayments with designation limits). Both additive, backed up as `.v10-backup` / `.v11-backup`.
+
+Recurring: income and expense schedules (all frequencies, pause/resume, cancel, end dates). Schedules set to
+"Ask me to confirm each time" generate every due date once (unique per schedule and date), however long the app was
+closed. A launch/resume prompt, a dashboard banner and one review screen (overdue income, overdue expenses, due today,
+postponed) let each item be confirmed with the actual amount, date and account, skipped, postponed or its schedule
+edited. Nothing changes a balance until confirmed. Confirmed items are normal transactions: editing amount, date or
+account corrects balances by the difference (balances are derived). "Reverse" keeps the record, removes its effect and
+returns the scheduled item to review. Payments to a debt account are recorded as transfers.
+
+HBP: plans per person in the RRSP area; first repayment year (second year after, or fifth year for withdrawals 2022 to
+2028, CRA-confirmed override allowed), 15-year period, yearly minimum = balance over years left, 60-day window, shortfall
+tracked as income inclusion (not a cash expense, reduces balance), CRA figures override and reconcile, optional monthly
+savings target. Repayments exist only when the household designates part of an existing RRSP contribution; designated
+amounts are excluded from deductible RRSP contributions, cannot exceed the contribution, and block deleting/shrinking it.
+
+Results: run 49664834642 on redesign/recurring: analyze clean, 148 tests + 13 screen renders, Android APK + emulator
+test and Windows build passed.
+
+Limits: reminders are in-app (launch, resume, dashboard); no OS notifications (would need a new plugin). Recurring income
+schedules confirm real receipts only; planning still uses Incomes. No widget test of the review screen yet (engine and
+store are tested; the integration test covers the schedule form). CRA's page gives the deferral window as 2022 to 2028 in
+its text but 2026 in one example; verify with your CRA statement and use the override.
+
 ## Sessions
 
 ### 2026-12-13

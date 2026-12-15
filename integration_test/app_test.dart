@@ -110,7 +110,7 @@ void main() {
     await save(tester, store);
 
     await goTo(tester, 'Spending');
-    await tapOn(tester, find.widgetWithText(FilledButton, 'Add'));
+    await tapOn(tester, find.widgetWithText(FilledButton, 'Payment'));
     await fill(tester, 'name', 'Rent');
     await fill(tester, 'amount_cents', '2000');
     await save(tester, store);
