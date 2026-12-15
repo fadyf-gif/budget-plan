@@ -22,9 +22,7 @@ abstract class SecretStore {
 
 class DeviceSecrets implements SecretStore {
   const DeviceSecrets();
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = FlutterSecureStorage();
 
   @override
   Future<String?> read(String key) => _storage.read(key: key);
