@@ -1,4 +1,4 @@
-/// Interval-by-interval confirmation of planned contributions.
+/// PlanInterval-by-interval confirmation of planned contributions.
 library;
 
 import 'package:flutter/material.dart';
@@ -45,9 +45,9 @@ class ContributionTracker extends StatelessWidget {
     final shown = plan.intervals.reversed.take(12).toList();
     final name = goal?.name ?? account!.name;
 
-    String label(Interval i) =>
+    String label(PlanInterval i) =>
         '${niceDate(i.start)} · ${exactMoney(i.plannedCents)}';
-    String? note(Interval i) {
+    String? note(PlanInterval i) {
       switch (i.status) {
         case IntervalStatus.completed:
           return 'Done ${niceDate(i.contribution!.date)}';
@@ -118,7 +118,7 @@ class ContributionTracker extends StatelessWidget {
     }
   }
 
-  Future<void> _confirm(BuildContext context, Interval i, String name,
+  Future<void> _confirm(BuildContext context, PlanInterval i, String name,
       int? toId, int? fromId) async {
     final store = AppScope.store(context);
     final data = store.data;
@@ -183,7 +183,7 @@ class _ConfirmDialog extends StatefulWidget {
     required this.data,
     required this.goalId,
   });
-  final Interval interval;
+  final PlanInterval interval;
   final String name;
   final List<Account> cash;
   final List<Account> targets;
@@ -243,7 +243,7 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Interval starting ${niceDate(widget.interval.start)}'),
+              Text('PlanInterval starting ${niceDate(widget.interval.start)}'),
               const SizedBox(height: 8),
               TextField(
                 key: const ValueKey('confirm-amount'),

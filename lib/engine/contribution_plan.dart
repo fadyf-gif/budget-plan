@@ -1,15 +1,14 @@
 /// Planned contributions, interval by interval, against what was confirmed.
 library;
 
-import '../core/dates.dart';
 import '../data/models.dart';
 import 'household.dart';
 import 'schedule.dart';
 
 enum IntervalStatus { completed, adjusted, missed, due, upcoming }
 
-class Interval {
-  const Interval({
+class PlanInterval {
+  const PlanInterval({
     required this.start,
     required this.end,
     required this.plannedCents,
@@ -29,7 +28,7 @@ class Interval {
 
 class ContributionPlan {
   const ContributionPlan(this.intervals);
-  final List<Interval> intervals;
+  final List<PlanInterval> intervals;
 
   int get plannedCents => _sum(intervals.where((i) =>
       i.status != IntervalStatus.upcoming && i.status != IntervalStatus.due),
@@ -45,7 +44,7 @@ class ContributionPlan {
           i.status == IntervalStatus.adjusted)
       .length;
 
-  static int _sum(Iterable<Interval> list, int Function(Interval) f) =>
+  static int _sum(Iterable<PlanInterval> list, int Function(PlanInterval) f) =>
       list.fold(0, (s, i) => s + f(i));
 }
 
@@ -68,7 +67,7 @@ ContributionPlan trackContributions(
       frequency: frequency,
       from: start,
       to: today.add(const Duration(days: 400)));
-  final result = <Interval>[];
+  final result = <PlanInterval>[];
   for (var i = 0; i < starts.length; i++) {
     final from = starts[i];
     if (from.isAfter(today)) {
@@ -99,7 +98,7 @@ ContributionPlan trackContributions(
     } else {
       status = IntervalStatus.due;
     }
-    result.add(Interval(
+    result.add(PlanInterval(
         start: from,
         end: end,
         plannedCents: found?.plannedCents ?? plannedCents,
