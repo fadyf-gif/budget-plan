@@ -4,8 +4,10 @@ import '../core/dates.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/insights.dart';
+import '../ui/breakdown.dart';
 import '../ui/charts.dart';
 import '../ui/editors.dart';
+import '../ui/prompts.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'checklist.dart';
@@ -122,6 +124,7 @@ class _OverviewPageState extends State<OverviewPage> {
           ),
           const SizedBox(height: 12),
         ],
+        const RegisteredPrompts(),
         ResponsiveGrid(
           minWidth: 165,
           maxColumns: 4,
@@ -166,6 +169,10 @@ class _OverviewPageState extends State<OverviewPage> {
             ),
           ],
         ),
+        if (data.openAccounts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const NetWorthBreakdownPanel(),
+        ],
         const SizedBox(height: 12),
         ResponsiveGrid(
           minWidth: 380,

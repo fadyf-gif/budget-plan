@@ -9,6 +9,7 @@ import '../core/iterable.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/schedule.dart';
+import 'alternatives_dialog.dart';
 import 'forms.dart';
 import 'scope.dart';
 import 'widgets.dart';
@@ -79,10 +80,23 @@ Future<int?> _edit(
   return id;
 }
 
+/// Deletes after confirmation. A record with financial history is offered
+/// for archiving instead, so nothing is lost underneath it.
 Future<void> deleteRecord(
     BuildContext context, String table, int id, String what,
     {String consequence = ''}) async {
   final store = AppScope.store(context);
+  final blocker = store.deleteBlocker(table, id);
+  if (blocker != null) {
+    final archive = await confirm(context,
+        title: 'Archive $what instead?',
+        message: blocker,
+        action: 'Archive');
+    if (archive && context.mounted) {
+      await trySave(context, () => store.archive(table, id));
+    }
+    return;
+  }
   final ok = await confirm(context,
       title: 'Delete $what?',
       message:
@@ -91,6 +105,13 @@ Future<void> deleteRecord(
   if (ok && context.mounted) {
     await trySave(context, () => store.delete(table, id));
   }
+}
+
+Future<void> setArchived(
+    BuildContext context, String table, int id, bool archived) async {
+  final store = AppScope.store(context);
+  await trySave(
+      context, () => store.archive(table, id, archived: archived));
 }
 
 Future<void> showHistory(
@@ -144,18 +165,35 @@ Future<void> showHistory(
 }
 
 Future<int?> editMember(BuildContext context,
-    {Member? member, MemberRole role = MemberRole.earner}) {
-  final data = AppScope.store(context).data;
-  final others = [
+    {Member? member, MemberRole role = MemberRole.earner}) async {
+  final store = AppScope.store(context);
+  final data = store.data;
+  // Anyone but a dependant can be responsible for someone.
+  final supporters = [
     for (final m in data.members)
-      if (m.id != member?.id) (m.id as Object, m.name),
+      if (m.id != member?.id && m.role != MemberRole.dependant)
+        (m.id as Object, m.name),
   ];
-  return _edit(
+  final supports =
+      member == null ? const <Member>[] : data.dependantsOf(member);
+  final values = await showRecordForm(
     context,
-    table: 'members',
     title: member == null ? 'Add a household member' : 'Edit ${member.name}',
-    existing: member?.row,
-    defaults: {'role': role.name, 'province': 'ON'},
+    initial: member == null
+        ? {'role': role.name, 'province': 'ON'}
+        : {
+            ...member.row,
+            'supporter_ids': [for (final m in data.supportersOf(member)) m.id],
+          },
+    validate: (v) {
+      final duplicate = store.duplicateMember(
+          {...v, if (member != null) 'id': member.id}..remove('supporter_ids'));
+      if (duplicate != null) return duplicate;
+      if (v['role'] == 'dependant' && supports.isNotEmpty) {
+        return 'They are responsible for ${supports.map((m) => m.name).join(', ')}. A dependant cannot be responsible for a dependant.';
+      }
+      return null;
+    },
     fields: [
       const Field('name', 'Name', FieldType.text,
           required: true,
@@ -171,10 +209,11 @@ Future<int?> editMember(BuildContext context,
           example: '1988',
           min: 1900,
           max: 2100),
-      if (others.isNotEmpty)
-        Field('supported_by_id', 'Financially supported by', FieldType.choice,
-            why: 'For dependants who rely on another member.',
-            options: others,
+      if (supporters.isNotEmpty)
+        Field('supporter_ids', 'Financially supported by', FieldType.many,
+            options: supporters,
+            empty: const <Object>[],
+            why: 'Choose one or more people.',
             visible: (v) => v['role'] != 'earner'),
       Field('province', 'Province', FieldType.choice,
           required: true,
@@ -191,11 +230,27 @@ Future<int?> editMember(BuildContext context,
           visible: (v) => v['role'] == 'earner'),
     ],
   );
+  if (values == null || !context.mounted) return null;
+  final row = Map<String, Object?>.of(values);
+  final chosen =
+      (row.remove('supporter_ids') as List? ?? const []).cast<int>();
+  int? id;
+  await trySave(context, () async {
+    // Links are cleared first so a change of role is not refused.
+    if (member != null) await store.setSupporters(member.id, const []);
+    id = await store.save(
+        'members', {if (member != null) 'id': member.id, ...row});
+    await store.setSupporters(id!, chosen);
+  });
+  return id;
 }
 
 Future<int?> editIncome(BuildContext context, Member member,
-    {Income? income}) {
-  bool hourly(DbRow v) => v['basis'] == 'hourly';
+    {Income? income, DbRow preset = const {}}) {
+  IncomeType of(DbRow v) =>
+      IncomeType.parse(v['employment']?.toString() ?? 'employee');
+  bool work(DbRow v) => of(v).isWork;
+  bool hourly(DbRow v) => work(v) && v['basis'] == 'hourly';
   return _edit(
     context,
     table: 'incomes',
@@ -205,31 +260,64 @@ Future<int?> editIncome(BuildContext context, Member member,
       'label': 'Employment',
       'employment': 'employee',
       'basis': 'salary',
+      'per': 'annual',
       'frequency': 'biweekly',
+      'taxable': 1,
       'is_estimate': 1,
+      ...preset,
     },
-    prepare: (v) => {...v, 'member_id': member.id},
+    validate: (v) {
+      final start = v['start_date'] as String?;
+      final end = v['end_date'] as String?;
+      if (start != null && end != null && end.compareTo(start) < 0) {
+        return 'The end date is before the start date.';
+      }
+      return null;
+    },
+    prepare: (v) {
+      final type = of(v);
+      return {
+        ...v,
+        'member_id': member.id,
+        // The Child Benefit is never taxed; EI benefits always are.
+        if (type == IncomeType.ccb) 'taxable': 0,
+        if (type == IncomeType.ei ||
+            type == IncomeType.maternity ||
+            type == IncomeType.parental)
+          'taxable': 1,
+        if (!type.isWork) 'frequency': v['per'],
+        if (preset['life_event_id'] != null)
+          'life_event_id': preset['life_event_id'],
+      };
+    },
     fields: [
       const Field('label', 'Name of this income', FieldType.text,
           required: true, example: 'Hospital pharmacy'),
-      const Field('employment', 'Employment type', FieldType.choice,
+      Field('employment', 'Type of income', FieldType.choice,
           required: true,
-          why: 'Decides whether CPP and EI apply.',
-          options: [
-            ('employee', 'Employee'),
-            ('self_employed', 'Self-employed'),
-            ('pension', 'Pension'),
-            ('other', 'Other taxable income'),
-          ]),
-      const Field('basis', 'Paid by', FieldType.choice,
+          why: 'Decides which tax and payroll deductions apply.',
+          options: [for (final t in IncomeType.values) (t.code, t.label)]),
+      Field('basis', 'Paid by', FieldType.choice,
           required: true,
-          options: [('salary', 'Annual salary'), ('hourly', 'Hourly wage')]),
-      const Field('amount_cents', 'Gross salary or hourly wage', FieldType.money,
+          empty: 'salary',
+          options: const [
+            ('salary', 'Annual salary'),
+            ('hourly', 'Hourly wage')
+          ],
+          visible: work),
+      Field('amount_cents', 'Amount', FieldType.money,
           required: true,
           empty: 0,
-          why:
-              'Before tax. Yearly amount for a salary, or the rate for one hour.',
+          why: 'For pay: the yearly salary or the hourly rate.',
           example: '80000 or 32.50'),
+      Field('per', 'The amount is per', FieldType.choice,
+          required: true,
+          empty: 'annual',
+          options: [
+            for (final f in Frequency.values)
+              if (f != Frequency.custom) (f.name, f.label),
+          ],
+          visible: (v) => !work(v)),
       Field('hours_x100', 'Hours per week', FieldType.decimal,
           required: true,
           why: 'Turns the hourly wage into a yearly figure (52 weeks).',
@@ -237,29 +325,218 @@ Future<int?> editIncome(BuildContext context, Member member,
           min: 100,
           max: 16800,
           visible: hourly),
+      const Field('amount_net', 'This is the amount after deductions',
+          FieldType.toggle,
+          empty: 0,
+          why:
+              'Turn on to enter what actually arrives. No tax is estimated on it.'),
+      Field('taxable', 'This income is taxable', FieldType.toggle,
+          empty: 1,
+          visible: (v) => const {
+                IncomeType.rental,
+                IncomeType.government,
+                IncomeType.other,
+              }.contains(of(v))),
       Field('frequency', 'How often they are paid', FieldType.choice,
           required: true,
+          empty: 'biweekly',
           why: 'Used for the per-paycheque figure.',
-          options: _payFrequencies),
-      const Field('bonus_cents', 'Bonuses and commissions a year',
+          options: _payFrequencies,
+          visible: work),
+      Field('bonus_cents', 'Bonuses and commissions a year', FieldType.money,
+          empty: 0, why: 'Leave blank if none.', visible: work),
+      Field('other_taxable_cents', 'Other taxable income a year',
           FieldType.money,
-          empty: 0, why: 'Leave blank if none.'),
-      const Field('other_taxable_cents', 'Other taxable income a year',
-          FieldType.money,
-          empty: 0, why: 'Interest or rent, for example. No CPP or EI applies.'),
-      const Field('net_per_pay_cents', 'Take-home pay per paycheque (optional)',
-          FieldType.money,
-          why:
-              'From a pay stub. When every income has this, it replaces the estimate.'),
-      const Field('low_cents', 'Cautious yearly figure if pay varies',
+          empty: 0,
+          why: 'Small extras with this job. No CPP or EI applies.',
+          visible: work),
+      Field('net_per_pay_cents', 'Take-home pay per paycheque (optional)',
           FieldType.money,
           why:
-              'Optional. Marks the income as variable and lengthens the emergency target.'),
-      const Field('is_estimate', 'The gross amount is approximate',
+              'From a pay stub. When every income has this, it replaces the estimate.',
+          visible: (v) => work(v) && v['amount_net'] != 1),
+      const Field('start_date', 'Starts (optional)', FieldType.date),
+      const Field('end_date', 'Expected to end (optional)', FieldType.date),
+      const Field('temporary', 'This is temporary', FieldType.toggle,
+          empty: 0),
+      Field('low_cents', 'Cautious yearly figure if pay varies',
+          FieldType.money,
+          why:
+              'Optional. Marks the income as variable and lengthens the emergency target.',
+          visible: work),
+      const Field('is_estimate', 'The amount is approximate',
           FieldType.toggle,
           empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
+}
+
+/// Records a change in someone's circumstances, then offers the records that
+/// usually go with it. Nothing is assumed about eligibility or amounts.
+Future<void> editLifeEvent(BuildContext context, {LifeEvent? event}) async {
+  final store = AppScope.store(context);
+  final data = store.data;
+  if (data.members.isEmpty) {
+    toast(context, 'Add a household member first.');
+    return;
+  }
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  final jobs = [
+    for (final i in data.allIncomes)
+      if (!i.archived && i.type.isWork)
+        (i.id as Object, '${data.member(i.memberId)?.name}: ${i.label}'),
+  ];
+  LifeEventKind of(DbRow v) => LifeEventKind.values.firstWhere(
+      (k) => k.name == v['kind'],
+      orElse: () => LifeEventKind.other);
+  bool reduces(DbRow v) =>
+      of(v).isLeave ||
+      of(v) == LifeEventKind.reducedHours ||
+      of(v) == LifeEventKind.other;
+
+  final values = await showRecordForm(
+    context,
+    title: event == null ? 'Add a life event' : 'Edit life event',
+    initial: event?.row ??
+        {
+          'kind': LifeEventKind.maternity.name,
+          'member_id': data.members.first.id,
+          'start_date': isoDate(store.today),
+          'work_pay_pct': 0,
+        },
+    intro:
+        'This changes the figures only while it lasts. Your income records are not rewritten, and archiving the event undoes it.',
+    validate: (v) {
+      final end = v['end_date'] as String?;
+      if (end != null && end.compareTo(v['start_date']! as String) < 0) {
+        return 'The end date is before the start date.';
+      }
+      return null;
+    },
+    fields: [
+      Field('kind', 'What is happening?', FieldType.choice,
+          required: true,
+          options: [for (final k in LifeEventKind.values) (k.name, k.label)]),
+      Field('member_id', 'Household member', FieldType.choice,
+          required: true, options: people),
+      const Field('start_date', 'Starts', FieldType.date, required: true),
+      Field('end_date', 'Expected to end', FieldType.date,
+          visible: (v) =>
+              of(v) != LifeEventKind.retirement && !of(v).isChild),
+      Field('work_pay_pct', 'Pay still received from work, as a share of usual',
+          FieldType.whole,
+          suffix: '%',
+          required: true,
+          empty: 100,
+          min: 0,
+          max: 100,
+          why: 'Paid leave 100, unpaid 0, anything between for partial pay.',
+          visible: reduces),
+      Field('topup_pct', 'Employer top-up, as a share of usual pay',
+          FieldType.whole,
+          suffix: '%',
+          empty: 0,
+          min: 0,
+          max: 100,
+          visible: (v) =>
+              of(v) == LifeEventKind.maternity ||
+              of(v) == LifeEventKind.parental),
+      if (jobs.length > 1)
+        Field('income_id', 'Which job (optional)', FieldType.choice,
+            options: jobs, why: 'Not set means all of their work.'),
+      const Field('notes', 'Impact and notes (optional)', FieldType.text),
+    ],
+  );
+  if (values == null || !context.mounted) return;
+  final row = Map<String, Object?>.of(values);
+  final kind = of(row);
+  // Job loss and retirement end pay from work; a new job or a child alone
+  // changes none.
+  if (kind == LifeEventKind.jobLoss || kind == LifeEventKind.retirement) {
+    row['work_pay_pct'] = 0;
+  } else if (!reduces(row)) {
+    row['work_pay_pct'] = 100;
+  }
+  int? id;
+  await trySave(context, () async {
+    id = await store.save(
+        'life_events', {if (event != null) 'id': event.id, ...row});
+  });
+  if (id == null || event != null || !context.mounted) return;
+  await _followUp(context, kind, row, id!);
+}
+
+Future<void> _followUp(
+    BuildContext context, LifeEventKind kind, DbRow row, int eventId) async {
+  final data = AppScope.store(context).data;
+  final member = data.member(row['member_id'] as int?);
+  if (member == null) return;
+  Future<bool> offer(String title, String message) =>
+      confirm(context, title: title, message: message, action: 'Add');
+
+  if (kind.isChild) {
+    if (await offer('Add the child?',
+            'Adds them as a financial dependant of the household.') &&
+        context.mounted) {
+      final child = await editMember(context, role: MemberRole.dependant);
+      if (child != null && context.mounted) {
+        final store = AppScope.store(context);
+        await trySave(context,
+            () => store.save('life_events', {'id': eventId, 'child_id': child}));
+        if (context.mounted &&
+            await offer('Plan education savings?',
+                'Adds an RESP account for the child. Contributions are up to you.') &&
+            context.mounted) {
+          await editAccount(context, kind: AccountKind.resp);
+        }
+      }
+    }
+    if (context.mounted &&
+        await offer('Add a child benefit?',
+            'If you expect the Canada Child Benefit, enter the amount from your CRA notice. Nothing is assumed about eligibility or amount.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': 'Canada Child Benefit',
+        'employment': 'ccb',
+        'per': 'monthly',
+        'start_date': row['start_date'],
+        'life_event_id': eventId,
+      });
+    }
+    return;
+  }
+
+  final benefit = switch (kind) {
+    LifeEventKind.maternity => IncomeType.maternity,
+    LifeEventKind.parental => IncomeType.parental,
+    LifeEventKind.jobLoss || LifeEventKind.unpaidLeave => IncomeType.ei,
+    _ => null,
+  };
+  if (benefit != null) {
+    if (await offer('Add ${benefit.label}?',
+            'Enter the amount and dates from Service Canada if you expect to receive it. Nothing is assumed about eligibility. EI is taxable and has no CPP or EI deductions.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': benefit.label,
+        'employment': benefit.code,
+        'per': 'biweekly',
+        'temporary': 1,
+        'start_date': row['start_date'],
+        'end_date': row['end_date'],
+        'life_event_id': eventId,
+      });
+    }
+  } else if (kind == LifeEventKind.newJob) {
+    if (await offer('Add the new pay?',
+            'Set an end date on the previous job so both are not counted.') &&
+        context.mounted) {
+      await editIncome(context, member, preset: {
+        'label': 'New job',
+        'start_date': row['start_date'],
+      });
+    }
+  }
 }
 
 Future<int?> editDeduction(BuildContext context, Member member,
@@ -295,45 +572,78 @@ Future<int?> editDeduction(BuildContext context, Member member,
       ],
     );
 
+/// Kinds of debt that can be secured against a property or vehicle.
+const _securable = {
+  AccountKind.mortgage,
+  AccountKind.loan,
+  AccountKind.lineOfCredit,
+};
+
 Future<int?> editAccount(BuildContext context,
-    {Account? account, AccountKind kind = AccountKind.chequing, int? ownerId}) {
+    {Account? account,
+    AccountKind kind = AccountKind.chequing,
+    int? ownerId,
+    int? securedById}) async {
   final store = AppScope.store(context);
   final data = store.data;
   final people = [for (final m in data.members) (m.id as Object, m.name)];
+  final assets = [
+    for (final a in data.openAccounts)
+      if ((a.kind == AccountKind.property || a.kind == AccountKind.vehicle) &&
+          a.id != account?.id)
+        (a.id as Object, a.name),
+  ];
   AccountKind of(DbRow v) => AccountKind.parse(v['kind']?.toString() ?? '');
   bool invest(DbRow v) => of(v).isInvestment;
+  bool debt(DbRow v) => of(v).isLiability;
+  bool vehicle(DbRow v) => of(v) == AccountKind.vehicle;
+
+  // A vehicle's loan is its own debt record, edited here for convenience.
+  // With more than one, each is edited under Debts.
+  final loans =
+      account == null ? <Account>[] : data.debtsSecuredBy(account.id);
+  final loan = loans.length == 1 ? loans.first : null;
 
   final initial = account == null
       ? <String, Object?>{
           'kind': kind.name,
           'owner_id': ownerId,
+          'resp_plan': 'individual',
+          'secured_by_id': securedById,
           'as_of': isoDate(store.today),
           'contribution_frequency': 'monthly',
         }
       : <String, Object?>{
           ...account.row,
           'balance_now': data.balanceOf(account),
+          'beneficiary_ids': [
+            if (account.familyPlan)
+              for (final m in data.beneficiariesOf(account)) m.id,
+          ],
+          'joint_owner_ids': [
+            for (final m in data.ownersOf(account))
+              if (m.id != account.ownerId) m.id,
+          ],
+          'loan_balance_cents': loan == null ? null : data.balanceOf(loan),
+          'loan_payment_cents': loan?.minPaymentCents,
+          'loan_rate_bps': loan?.rateBps,
+          'loan_maturity': loan?.row['maturity_date'],
         };
 
-  return _edit(
+  final values = await showRecordForm(
     context,
-    table: 'accounts',
     title: account == null ? 'Add an account or debt' : 'Edit ${account.name}',
-    existing: account == null ? null : initial,
-    defaults: initial,
-    prepare: (v) {
-      final values = Map<String, Object?>.of(v);
-      // The balance box edits today's balance by shifting the opening figure,
-      // unless that would change nothing.
-      if (account != null) {
-        final wanted = values.remove('balance_now') as int? ?? 0;
-        values['opening_cents'] =
-            account.openingCents + wanted - data.balanceOf(account);
-        values['as_of'] = account.row['as_of'];
-      } else {
-        values['as_of'] = isoDate(store.today);
+    initial: initial,
+    validate: (v) {
+      final job = v['salary_income_id'] as int?;
+      final person = v['salary_member_id'] as int?;
+      if (of(v) == AccountKind.chequing && job != null) {
+        final income = data.incomes.where((i) => i.id == job).firstOrNull;
+        if (income == null || income.memberId != person) {
+          return 'That job belongs to someone else. Choose the job of the person whose pay this is.';
+        }
       }
-      return values;
+      return null;
     },
     fields: [
       Field('kind', 'Type', FieldType.choice,
@@ -342,14 +652,14 @@ Future<int?> editAccount(BuildContext context,
       const Field('name', 'Name', FieldType.text,
           required: true, example: 'Joint chequing'),
       if (account == null)
-        Field('opening_cents', 'Current balance (or amount owed)',
+        Field('opening_cents', 'Current value (or amount owed)',
             FieldType.money,
             required: true,
             empty: 0,
             allowNegative: true,
             why: 'The starting point for net worth.')
       else
-        const Field('balance_now', 'Current balance (or amount owed)',
+        const Field('balance_now', 'Current value (or amount owed)',
             FieldType.money,
             required: true,
             empty: 0,
@@ -357,15 +667,54 @@ Future<int?> editAccount(BuildContext context,
             why:
                 'Correct a mistake here. To record a change over time, use Update balance.'),
       Field('owner_id', 'Owner', FieldType.choice,
-          options: people, why: 'Whose account this is.'),
+          options: people,
+          why: 'Leave as not set when the whole household shares it.'),
+      if (people.length > 1)
+        Field('joint_owner_ids', 'Joint owners', FieldType.many,
+            options: people,
+            empty: const <Object>[],
+            why: 'Registered accounts have one owner by law.',
+            visible: (v) => !of(v).isRegistered && v['owner_id'] != null),
+      Field('resp_plan', 'Plan type', FieldType.choice,
+          required: true,
+          empty: 'individual',
+          options: const [
+            ('individual', 'Individual plan (one child)'),
+            ('family', 'Family plan (several children)'),
+          ],
+          visible: (v) => of(v) == AccountKind.resp),
       Field('beneficiary_id', 'Beneficiary', FieldType.choice,
           options: people,
           why: 'The child the RESP is for. Grants depend on their age.',
-          visible: (v) => of(v) == AccountKind.resp),
+          visible: (v) =>
+              of(v) == AccountKind.resp && v['resp_plan'] != 'family'),
+      Field('beneficiary_ids', 'Beneficiaries', FieldType.many,
+          options: people,
+          empty: const <Object>[],
+          why: 'Contributions are shared equally between them.',
+          visible: (v) =>
+              of(v) == AccountKind.resp && v['resp_plan'] == 'family'),
+      Field('make', 'Make', FieldType.text, visible: vehicle),
+      Field('model', 'Model', FieldType.text, visible: vehicle),
+      Field('model_year', 'Model year', FieldType.whole,
+          min: 1950, max: 2100, visible: vehicle),
+      if (loans.length < 2) ...[
+        Field('loan_balance_cents', 'Loan balance owed on it', FieldType.money,
+            why:
+                'Kept as a debt of its own, so it is counted once. Leave blank if paid off.',
+            visible: vehicle),
+        Field('loan_payment_cents', 'Monthly loan payment', FieldType.money,
+            visible: vehicle),
+        Field('loan_rate_bps', 'Loan interest rate', FieldType.decimal,
+            suffix: '%', max: 10000, visible: vehicle),
+        Field('loan_maturity', 'Loan paid off by', FieldType.date,
+            visible: vehicle),
+      ],
       Field('contribution_cents', 'Regular contribution', FieldType.money,
           empty: 0,
           why: 'Leave blank if you are not adding money regularly.',
-          visible: (v) => !of(v).isLiability && of(v) != AccountKind.property && of(v) != AccountKind.vehicle),
+          visible: (v) =>
+              !debt(v) && of(v) != AccountKind.property && !vehicle(v)),
       Field('contribution_frequency', 'How often', FieldType.choice,
           required: true,
           empty: 'monthly',
@@ -380,6 +729,18 @@ Future<int?> editAccount(BuildContext context,
           why:
               'From your CRA account. Leave blank if unknown; room is never assumed.',
           visible: (v) => of(v).isRegistered && of(v) != AccountKind.resp),
+      if (data.openAccounts.any((a) => a.kind.isCashLike))
+        Field('funding_account_id', 'Contributions come from',
+            FieldType.choice,
+            options: [
+              for (final a in data.openAccounts)
+                if (a.kind.isCashLike) (a.id as Object, a.name),
+            ],
+            visible: (v) => of(v).isInvestment),
+      Field('expected_grant_cents', 'Grant you expect a year (optional)',
+          FieldType.money,
+          why: 'Leave blank to use the estimate.',
+          visible: (v) => of(v) == AccountKind.resp),
       Field('grant_received_cents', 'Education grants received so far',
           FieldType.money,
           why: 'Used to apply the \$7,200 lifetime limit.',
@@ -411,18 +772,96 @@ Future<int?> editAccount(BuildContext context,
           suffix: '%',
           why: 'Decides how urgent repayment is.',
           max: 10000,
-          visible: (v) =>
-              of(v).isLiability && of(v) != AccountKind.mortgage),
+          visible: (v) => debt(v) && of(v) != AccountKind.mortgage),
       Field('min_payment_cents', 'Minimum monthly payment', FieldType.money,
           why: 'Used when no recurring bill covers it.',
-          visible: (v) =>
-              of(v).isLiability && of(v) != AccountKind.mortgage),
+          visible: (v) => debt(v) && of(v) != AccountKind.mortgage),
+      if (assets.isNotEmpty)
+        Field('secured_by_id', 'Secured against', FieldType.choice,
+            options: assets,
+            why:
+                'The home or vehicle this debt is for. Used to show its equity.',
+            visible: (v) => _securable.contains(of(v))),
+      Field('maturity_date', 'Paid off or matures by', FieldType.date,
+          visible: (v) => debt(v) && of(v) != AccountKind.creditCard),
+      if (data.earners.isNotEmpty)
+        Field('salary_member_id', 'Pay is deposited here for (optional)',
+            FieldType.choice,
+            options: [for (final m in data.earners) (m.id as Object, m.name)],
+            why:
+                'One account per earner. Choosing someone already set to another account moves it here. Other deposits are not counted as pay.',
+            visible: (v) => of(v) == AccountKind.chequing),
+      if (data.incomes.any((i) => i.type.isWork))
+        Field('salary_income_id', 'Which job (optional)', FieldType.choice,
+            options: [
+              for (final i in data.incomes)
+                if (i.type.isWork)
+                  (
+                    i.id as Object,
+                    '${data.member(i.memberId)?.name ?? ''}: ${i.label}'
+                  ),
+            ],
+            visible: (v) =>
+                of(v) == AccountKind.chequing && v['salary_member_id'] != null),
       Field('allocation', 'Investment mix notes (optional)', FieldType.text,
           example: '60% stocks, 40% bonds', visible: invest),
       Field('opened_on', 'Date opened (optional)', FieldType.date,
           visible: (v) => of(v).isRegistered),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
+  if (values == null || !context.mounted) return null;
+
+  final row = Map<String, Object?>.of(values);
+  final joint = (row.remove('joint_owner_ids') as List? ?? const []).cast<int>();
+  final children =
+      (row.remove('beneficiary_ids') as List? ?? const []).cast<int>();
+  final loanBalance = row.remove('loan_balance_cents') as int?;
+  final loanPayment = row.remove('loan_payment_cents') as int?;
+  final loanRate = row.remove('loan_rate_bps') as int?;
+  final loanMaturity = row.remove('loan_maturity') as String?;
+  // The balance box edits today's balance by shifting the opening figure.
+  if (account != null) {
+    final wanted = row.remove('balance_now') as int? ?? 0;
+    row['id'] = account.id;
+    row['opening_cents'] =
+        account.openingCents + wanted - data.balanceOf(account);
+  } else {
+    row['as_of'] = isoDate(store.today);
+  }
+
+  int? id;
+  await trySave(context, () async {
+    id = await store.save('accounts', row);
+    await store.setJointOwners(id!, joint);
+    await store.setBeneficiaries(id!, children);
+    if (of(row) != AccountKind.vehicle || loans.length > 1) return;
+    final terms = <String, Object?>{
+      'min_payment_cents': loanPayment,
+      'rate_bps': loanRate,
+      'maturity_date': loanMaturity,
+    };
+    if (loan != null) {
+      await store.save('accounts', {
+        'id': loan.id,
+        ...terms,
+        if (loanBalance != null)
+          'opening_cents':
+              loan.openingCents + loanBalance - data.balanceOf(loan),
+      });
+    } else if (loanBalance != null && loanBalance > 0) {
+      await store.save('accounts', {
+        ...terms,
+        'name': '${row['name']} loan',
+        'kind': AccountKind.loan.name,
+        'owner_id': row['owner_id'],
+        'opening_cents': loanBalance,
+        'as_of': isoDate(store.today),
+        'secured_by_id': id,
+      });
+    }
+  });
+  return id;
 }
 
 Future<void> updateBalance(BuildContext context, Account account) async {
@@ -445,20 +884,29 @@ Future<void> updateBalance(BuildContext context, Account account) async {
 
 Future<void> deleteAccount(BuildContext context, Account account) {
   final data = AppScope.store(context).data;
-  final count = data.entries
-      .where((e) => e.accountId == account.id || e.destinationId == account.id)
-      .length;
   return deleteRecord(context, 'accounts', account.id, account.name,
-      consequence: count == 0
-          ? ''
-          : 'Its $count transactions are deleted too, which changes other balances they moved money to or from. Archiving keeps them.');
+      consequence: data.mortgages.any((m) => m.accountId == account.id)
+          ? 'Its mortgage details are deleted too.'
+          : '');
 }
 
 Future<int?> editRecurring(BuildContext context,
-    {Recurring? payment, String? category, String? name}) {
+    {Recurring? payment, String? category, String? name, int? assetId}) {
   final store = AppScope.store(context);
   final accounts = [
     for (final a in store.data.openAccounts) (a.id as Object, a.name),
+  ];
+  final debts = [
+    for (final a in store.data.openAccounts)
+      if (a.kind.isLiability) (a.id as Object, a.name),
+  ];
+  final assets = [
+    for (final a in store.data.openAccounts)
+      if (a.kind == AccountKind.property || a.kind == AccountKind.vehicle)
+        (a.id as Object, a.name),
+  ];
+  final people = [
+    for (final m in store.data.members) (m.id as Object, m.name),
   ];
   return _edit(
     context,
@@ -468,6 +916,7 @@ Future<int?> editRecurring(BuildContext context,
     defaults: {
       'category': category ?? recurringCategories.first,
       'name': name ?? category,
+      'asset_id': assetId,
       'frequency': 'monthly',
       'every_unit': 'months',
     },
@@ -511,17 +960,31 @@ Future<int?> editRecurring(BuildContext context,
           why: 'For loans and contracts that finish.'),
       if (accounts.isNotEmpty)
         Field('account_id', 'Paid from', FieldType.choice, options: accounts),
+      if (debts.isNotEmpty)
+        Field('debt_account_id', 'Which debt it pays', FieldType.choice,
+            options: debts,
+            why: 'Stops the same payment being counted twice.',
+            visible: (v) =>
+                v['category'] == 'Mortgage' ||
+                debtPaymentCategories.contains(v['category'])),
+      if (assets.isNotEmpty)
+        Field('asset_id', 'For which home or vehicle (optional)',
+            FieldType.choice,
+            options: assets),
+      if (people.isNotEmpty)
+        Field('member_id', 'Who is responsible', FieldType.choice,
+            options: people, why: 'Not set means the household shares it.'),
       const Field('variable', 'The amount changes from bill to bill',
           FieldType.toggle,
           empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
     ],
   );
 }
 
 Future<void> editBudget(BuildContext context, String category) async {
   final store = AppScope.store(context);
-  final current =
-      store.data.budgets.where((b) => b.category == category).firstOrNull;
+  final current = store.data.mainBudget(category);
   final values = await showRecordForm(
     context,
     title: category,
@@ -546,6 +1009,43 @@ Future<void> editBudget(BuildContext context, String category) async {
       context,
       () => store.setBudget(category, values['monthly_cents']! as int,
           isEstimate: values['is_estimate'] == 1));
+}
+
+/// A named estimate, or one person's share, beside the main category figure.
+Future<int?> editEstimate(BuildContext context,
+    {Budget? budget, String? category}) {
+  final data = AppScope.store(context).data;
+  final people = [for (final m in data.members) (m.id as Object, m.name)];
+  return _edit(
+    context,
+    table: 'budgets',
+    title: budget == null ? 'Add an estimate' : 'Edit ${budget.title}',
+    existing: budget?.row,
+    defaults: {
+      'category': category ?? variableCategories.first,
+      'is_estimate': 1,
+    },
+    fields: [
+      Field('category', 'Category', FieldType.choice, required: true, options: [
+        for (final c in {
+          ...variableCategories,
+          if (budget != null) budget.category,
+        })
+          (c, c),
+      ]),
+      const Field('name', 'Name (optional)', FieldType.text,
+          example: 'School lunches',
+          why: 'Tells apart several amounts in one category.'),
+      const Field('monthly_cents', 'About how much a month?', FieldType.money,
+          required: true, empty: 0),
+      if (people.isNotEmpty)
+        Field('member_id', 'Who spends it', FieldType.choice,
+            options: people, why: 'Not set means the household.'),
+      const Field('is_estimate', 'This is an estimate', FieldType.toggle,
+          empty: 0),
+      const Field('notes', 'Notes (optional)', FieldType.text),
+    ],
+  );
 }
 
 Future<void> editEntry(BuildContext context, {Entry? entry}) async {
@@ -620,10 +1120,13 @@ Future<void> editEntry(BuildContext context, {Entry? entry}) async {
   );
 }
 
-Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
+Future<int?> editGoal(BuildContext context,
+    {Goal? goal, bool long = false}) async {
   final store = AppScope.store(context);
   final isLong = goal?.longTerm ?? long;
-  return _edit(
+  // The button that opened the form may be gone once the goal is saved.
+  final root = Navigator.of(context, rootNavigator: true).context;
+  final id = await _edit(
     context,
     table: 'goals',
     title: goal == null
@@ -706,6 +1209,22 @@ Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
           why: isLong
               ? 'Drives the projection.'
               : 'Optional. Gives an expected completion date.'),
+      if (store.data.openAccounts.any((a) => !a.kind.isLiability))
+        Field('funding_account_id', 'Money comes from (optional)',
+            FieldType.choice,
+            options: [
+              for (final a in store.data.openAccounts)
+                if (a.kind.isCashLike) (a.id as Object, a.name),
+            ]),
+      if (store.data.openAccounts.any((a) => !a.kind.isLiability))
+        Field('saving_account_id', 'Money is kept in (optional)',
+            FieldType.choice,
+            why: 'Confirmed contributions are moved into this account.',
+            options: [
+              for (final a in store.data.openAccounts)
+                if (!a.kind.isLiability) (a.id as Object, a.name),
+            ]),
+      const Field('notes', 'Notes (optional)', FieldType.text),
       if (!isLong)
         const Field('interest_bps', 'Interest rate (optional)',
             FieldType.decimal,
@@ -738,6 +1257,11 @@ Future<int?> editGoal(BuildContext context, {Goal? goal, bool long = false}) {
       ],
     ],
   );
+  if (goal == null && !isLong && id != null && root.mounted) {
+    final saved = store.data.goals.where((g) => g.id == id).firstOrNull;
+    if (saved != null) await showAlternatives(root, saved);
+  }
+  return id;
 }
 
 /// Short explanation of one person's take-home figure.

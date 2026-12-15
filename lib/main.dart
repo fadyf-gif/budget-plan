@@ -10,6 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'app.dart';
 import 'data/store.dart';
 import 'services/files.dart';
+import 'services/passcode.dart';
 
 /// Keys used by the first release.
 const _legacyHousehold = 'financial_planner_household_v1';
@@ -50,7 +51,9 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final store = await openDeviceStore();
-    runApp(PlannerApp(store: store, files: DeviceFiles()));
+    final passcode = Passcode();
+    await passcode.load();
+    runApp(PlannerApp(store: store, files: DeviceFiles(), passcode: passcode));
   } catch (e) {
     runApp(MaterialApp(
       home: Scaffold(

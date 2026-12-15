@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 3;
+const schemaVersion = 10;
 
 const tables = [
-  'members', 'incomes', 'deductions', 'accounts', 'recurring', 'budgets',
-  'entries', 'goals', 'mortgages', 'tax_positions', 'tfsa_moves', 'resp_years',
-  'policies', 'settings', 'audit_log',
+  'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
+  'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -220,6 +220,300 @@ const _version3 = [
   )''',
 ];
 
+/// Version 4 allows any number of every kind of record. Columns and tables are
+/// added; `budgets` and `policies` are rebuilt because their constraints were
+/// too narrow, and every existing row is copied across unchanged.
+const _version4 = [
+  'ALTER TABLE members ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE deductions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE accounts ADD COLUMN secured_by_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN maturity_date TEXT',
+  'ALTER TABLE accounts ADD COLUMN notes TEXT',
+  'ALTER TABLE accounts ADD COLUMN make TEXT',
+  'ALTER TABLE accounts ADD COLUMN model TEXT',
+  'ALTER TABLE accounts ADD COLUMN model_year INTEGER',
+  'ALTER TABLE recurring ADD COLUMN debt_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN asset_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN member_id INTEGER REFERENCES members(id) ON DELETE SET NULL',
+  'ALTER TABLE recurring ADD COLUMN notes TEXT',
+  'ALTER TABLE goals ADD COLUMN archived INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE goals ADD COLUMN notes TEXT',
+  'ALTER TABLE goals ADD COLUMN funding_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE goals ADD COLUMN saving_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  '''
+  CREATE TABLE account_owners (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(account_id, member_id)
+  )''',
+  '''
+  CREATE TABLE budgets_v4 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    monthly_cents INTEGER NOT NULL CHECK(monthly_cents >= 0),
+    is_estimate INTEGER NOT NULL DEFAULT 1,
+    name TEXT,
+    member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  'INSERT INTO budgets_v4 (id, category, monthly_cents, is_estimate) SELECT id, category, monthly_cents, is_estimate FROM budgets',
+  'DROP TABLE budgets',
+  'ALTER TABLE budgets_v4 RENAME TO budgets',
+  '''
+  CREATE TABLE policies_v4 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('life','disability','critical','home','auto','health','other')),
+    coverage_cents INTEGER NOT NULL DEFAULT 0 CHECK(coverage_cents >= 0),
+    label TEXT,
+    premium_cents INTEGER NOT NULL DEFAULT 0 CHECK(premium_cents >= 0),
+    frequency TEXT NOT NULL DEFAULT 'monthly',
+    renewal_date TEXT,
+    expiry_date TEXT,
+    beneficiary TEXT,
+    notes TEXT,
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    asset_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    recurring_id INTEGER REFERENCES recurring(id) ON DELETE SET NULL,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  'INSERT INTO policies_v4 (id, member_id, kind, coverage_cents, label) SELECT id, member_id, kind, coverage_cents, label FROM policies',
+  'DROP TABLE policies',
+  'ALTER TABLE policies_v4 RENAME TO policies',
+  // Records with financial history are archived, never removed underneath it.
+  '''
+  CREATE TRIGGER keep_account_history BEFORE DELETE ON accounts
+  WHEN EXISTS (SELECT 1 FROM entries
+               WHERE account_id = OLD.id OR destination_account_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This account has transactions. Archive it instead.'); END''',
+  '''
+  CREATE TRIGGER keep_member_history BEFORE DELETE ON members
+  WHEN EXISTS (SELECT 1 FROM incomes WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM deductions WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM accounts WHERE owner_id = OLD.id OR beneficiary_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM tax_positions WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM tfsa_moves WHERE member_id = OLD.id)
+    OR EXISTS (SELECT 1 FROM resp_years WHERE member_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
+];
+
+/// Version 5 adds dated and non-employment income, and life events. It only
+/// adds, so an existing income keeps meaning a gross, taxable yearly amount.
+const _version5 = [
+  '''
+  CREATE TABLE life_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    child_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+    income_id INTEGER,
+    start_date TEXT NOT NULL,
+    end_date TEXT CHECK(end_date IS NULL OR end_date >= start_date),
+    work_pay_pct INTEGER NOT NULL DEFAULT 100 CHECK(work_pay_pct BETWEEN 0 AND 100),
+    topup_pct INTEGER NOT NULL DEFAULT 0 CHECK(topup_pct BETWEEN 0 AND 100),
+    notes TEXT,
+    archived INTEGER NOT NULL DEFAULT 0
+  )''',
+  "ALTER TABLE incomes ADD COLUMN per TEXT NOT NULL DEFAULT 'annual'",
+  'ALTER TABLE incomes ADD COLUMN amount_net INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN taxable INTEGER NOT NULL DEFAULT 1',
+  'ALTER TABLE incomes ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE incomes ADD COLUMN start_date TEXT',
+  'ALTER TABLE incomes ADD COLUMN end_date TEXT',
+  'ALTER TABLE incomes ADD COLUMN notes TEXT',
+  'ALTER TABLE incomes ADD COLUMN life_event_id INTEGER REFERENCES life_events(id) ON DELETE SET NULL',
+];
+
+/// Links the single supporter recorded before version 6, where it is valid.
+/// Also used when restoring an older backup.
+const linkSupportersSql = '''
+  INSERT OR IGNORE INTO dependant_supporters (dependant_id, supporter_id)
+  SELECT m.id, s.id FROM members m JOIN members s ON s.id = m.supported_by_id
+  WHERE m.id <> s.id AND m.role <> 'earner' AND s.role <> 'dependant' ''';
+
+const _supportRules = '''
+  WHEN (SELECT role FROM members WHERE id = NEW.supporter_id) = 'dependant'
+    OR (SELECT role FROM members WHERE id = NEW.dependant_id) = 'earner'
+  BEGIN SELECT RAISE(ABORT, 'A dependant cannot be responsible for another dependant, and an earner is not listed as one.'); END''';
+
+/// Version 6 lets several people support a dependant.
+const _version6 = [
+  '''
+  CREATE TABLE dependant_supporters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dependant_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    supporter_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(dependant_id, supporter_id),
+    CHECK(dependant_id <> supporter_id)
+  )''',
+  linkSupportersSql,
+  'CREATE TRIGGER supporter_insert BEFORE INSERT ON dependant_supporters $_supportRules',
+  'CREATE TRIGGER supporter_update BEFORE UPDATE ON dependant_supporters $_supportRules',
+  '''
+  CREATE TRIGGER supporter_role BEFORE UPDATE OF role ON members
+  WHEN (NEW.role = 'dependant' AND EXISTS
+          (SELECT 1 FROM dependant_supporters WHERE supporter_id = OLD.id))
+    OR (NEW.role = 'earner' AND EXISTS
+          (SELECT 1 FROM dependant_supporters WHERE dependant_id = OLD.id))
+  BEGIN SELECT RAISE(ABORT, 'Change who supports whom before changing this role.'); END''',
+];
+
+/// Version 7 keeps RRSP contributions as their own records, apart from room
+/// and deductions, and notes when CRA figures were entered.
+const _version7 = [
+  '''
+  CREATE TABLE rrsp_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    occurred_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    notes TEXT
+  )''',
+  'ALTER TABLE tax_positions ADD COLUMN confirmed_on TEXT',
+  'ALTER TABLE tax_positions ADD COLUMN rrsp_deducted_cents INTEGER',
+  'ALTER TABLE tfsa_moves ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE tfsa_moves ADD COLUMN notes TEXT',
+  '''
+  CREATE TRIGGER keep_member_rrsp BEFORE DELETE ON members
+  WHEN EXISTS (SELECT 1 FROM rrsp_moves WHERE member_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
+];
+
+/// Version 8 adds family RESPs, funding details and education withdrawals.
+const _version8 = [
+  "ALTER TABLE accounts ADD COLUMN resp_plan TEXT NOT NULL DEFAULT 'individual'",
+  'ALTER TABLE accounts ADD COLUMN funding_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN expected_grant_cents INTEGER',
+  'ALTER TABLE members ADD COLUMN has_sin INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE resp_years ADD COLUMN withdrawal_cents INTEGER NOT NULL DEFAULT 0',
+  '''
+  CREATE TABLE resp_beneficiaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(account_id, member_id)
+  )''',
+];
+
+/// Version 9 adds confirmed contributions, the money that actually moved for
+/// a savings goal or a planned investment.
+final _version9 = [
+  'ALTER TABLE goals ADD COLUMN plan_start TEXT',
+  'ALTER TABLE accounts ADD COLUMN plan_start TEXT',
+  '''
+  CREATE TABLE contributions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id INTEGER REFERENCES goals(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    from_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    period_start TEXT NOT NULL,
+    planned_cents INTEGER NOT NULL,
+    actual_cents INTEGER NOT NULL CHECK(actual_cents > 0),
+    occurred_on TEXT NOT NULL,
+    entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    created_entry INTEGER NOT NULL DEFAULT 1,
+    reversal_entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'done' CHECK(status IN ('done','reversed')),
+    tfsa_move_id INTEGER,
+    rrsp_move_id INTEGER,
+    resp_added TEXT
+  )''',
+  // One confirmation per interval, so money is never deducted twice.
+  "CREATE UNIQUE INDEX one_goal_contribution ON contributions(goal_id, period_start) WHERE status = 'done' AND goal_id IS NOT NULL",
+  "CREATE UNIQUE INDEX one_plan_contribution ON contributions(account_id, period_start) WHERE status = 'done' AND goal_id IS NULL",
+  // A transaction behind a confirmation changes only by undoing it.
+  '''
+  CREATE TRIGGER keep_contribution_entry BEFORE DELETE ON entries
+  WHEN $_behindContribution
+  BEGIN SELECT RAISE(ABORT, 'This transaction belongs to a confirmed contribution. Undo the contribution instead.'); END''',
+  '''
+  CREATE TRIGGER fix_contribution_entry BEFORE UPDATE OF account_id, destination_account_id, entry_type, amount_cents, occurred_on ON entries
+  WHEN $_behindContribution
+  BEGIN SELECT RAISE(ABORT, 'This transaction belongs to a confirmed contribution. Undo the contribution instead.'); END''',
+  '''
+  CREATE TRIGGER keep_goal_history BEFORE DELETE ON goals
+  WHEN EXISTS (SELECT 1 FROM contributions WHERE goal_id = OLD.id)
+  BEGIN SELECT RAISE(ABORT, 'This goal has contribution history. Archive it instead.'); END''',
+];
+
+const _behindContribution = '''
+EXISTS (SELECT 1 FROM contributions c WHERE
+  (c.entry_id = OLD.id AND (c.created_entry = 1 OR c.status = 'done'))
+  OR c.reversal_entry_id = OLD.id)''';
+
+/// Version 10 lets a chequing account be marked as where an earner's pay is
+/// deposited. One account per earner, and one per employment income.
+const _version10 = [
+  'ALTER TABLE accounts ADD COLUMN salary_member_id INTEGER REFERENCES members(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN salary_income_id INTEGER REFERENCES incomes(id) ON DELETE SET NULL',
+  'CREATE UNIQUE INDEX one_salary_account_per_member ON accounts(salary_member_id) WHERE salary_member_id IS NOT NULL AND archived = 0',
+  'CREATE UNIQUE INDEX one_salary_account_per_income ON accounts(salary_income_id) WHERE salary_income_id IS NOT NULL AND archived = 0',
+  '''
+  CREATE TRIGGER salary_rules_insert BEFORE INSERT ON accounts
+  WHEN NEW.salary_member_id IS NOT NULL AND NEW.kind <> 'chequing'
+  BEGIN SELECT RAISE(ABORT, 'Only a chequing account can receive salary.'); END''',
+  '''
+  CREATE TRIGGER salary_rules_update BEFORE UPDATE ON accounts
+  WHEN NEW.salary_member_id IS NOT NULL AND NEW.kind <> 'chequing'
+  BEGIN SELECT RAISE(ABORT, 'Only a chequing account can receive salary.'); END''',
+  '''
+  CREATE TRIGGER salary_income_owner BEFORE UPDATE OF salary_income_id, salary_member_id ON accounts
+  WHEN NEW.salary_income_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM incomes WHERE id = NEW.salary_income_id AND member_id IS NEW.salary_member_id)
+  BEGIN SELECT RAISE(ABORT, 'That income belongs to someone else.'); END''',
+  '''
+  CREATE TRIGGER salary_income_owner_new BEFORE INSERT ON accounts
+  WHEN NEW.salary_income_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM incomes WHERE id = NEW.salary_income_id AND member_id IS NEW.salary_member_id)
+  BEGIN SELECT RAISE(ABORT, 'That income belongs to someone else.'); END''',
+];
+
+Future<void> upgradeToVersion10(DatabaseExecutor db) async {
+  for (final statement in _version10) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion9(DatabaseExecutor db) async {
+  for (final statement in _version9) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion8(DatabaseExecutor db) async {
+  for (final statement in _version8) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion7(DatabaseExecutor db) async {
+  for (final statement in _version7) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion6(DatabaseExecutor db) async {
+  for (final statement in _version6) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion5(DatabaseExecutor db) async {
+  for (final statement in _version5) {
+    await db.execute(statement);
+  }
+}
+
+Future<void> upgradeToVersion4(DatabaseExecutor db) async {
+  for (final statement in _version4) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion3(DatabaseExecutor db) async {
   for (final statement in _version3) {
     await db.execute(statement);
@@ -233,9 +527,45 @@ Future<void> createSchemaVersion2(DatabaseExecutor db) async {
   }
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+/// The third release's schema, kept for the same reason.
+Future<void> createSchemaVersion3(DatabaseExecutor db) async {
   await createSchemaVersion2(db);
   await upgradeToVersion3(db);
+}
+
+Future<void> createSchemaVersion4(DatabaseExecutor db) async {
+  await createSchemaVersion3(db);
+  await upgradeToVersion4(db);
+}
+
+Future<void> createSchemaVersion5(DatabaseExecutor db) async {
+  await createSchemaVersion4(db);
+  await upgradeToVersion5(db);
+}
+
+Future<void> createSchemaVersion6(DatabaseExecutor db) async {
+  await createSchemaVersion5(db);
+  await upgradeToVersion6(db);
+}
+
+Future<void> createSchemaVersion7(DatabaseExecutor db) async {
+  await createSchemaVersion6(db);
+  await upgradeToVersion7(db);
+}
+
+Future<void> createSchemaVersion8(DatabaseExecutor db) async {
+  await createSchemaVersion7(db);
+  await upgradeToVersion8(db);
+}
+
+Future<void> createSchemaVersion9(DatabaseExecutor db) async {
+  await createSchemaVersion8(db);
+  await upgradeToVersion9(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion9(db);
+  await upgradeToVersion10(db);
 }
 
 const _v1Kinds = {

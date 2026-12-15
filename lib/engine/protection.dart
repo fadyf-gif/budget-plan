@@ -71,10 +71,13 @@ List<ProtectionNeed> protectionNeeds(Planning p) {
   final result = <ProtectionNeed>[];
   for (final pay in p.pays) {
     final m = pay.member;
-    final net = pay.netCents;
+    // Benefits are not pay that a death or disability would take away.
+    final net =
+        pay.netCents == null ? null : pay.netCents! - pay.benefitNetCents;
     if (net == null || net <= 0) continue;
     int cover(String kind) => p.data.policies
-        .where((x) => x.memberId == m.id && x.kind == kind)
+        .where((x) =>
+            x.memberId == m.id && x.kind == kind && !x.expiredOn(p.today))
         .fold(0, (s, x) => s + x.coverageCents);
     final replacement = net * incomeReplacementPct ~/ 100 * years;
     final lines = <(String, int)>[

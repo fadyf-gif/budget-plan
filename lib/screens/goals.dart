@@ -5,12 +5,21 @@ import '../core/money.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../ui/charts.dart';
+import '../ui/alternatives_dialog.dart';
+import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 
-class GoalsPage extends StatelessWidget {
+class GoalsPage extends StatefulWidget {
   const GoalsPage({super.key});
+
+  @override
+  State<GoalsPage> createState() => _GoalsPageState();
+}
+
+class _GoalsPageState extends State<GoalsPage> {
+  String _search = '';
 
   @override
   Widget build(BuildContext context) {
@@ -36,11 +45,30 @@ class GoalsPage extends StatelessWidget {
             ),
           ]),
         );
-    final short = data.goals.where((g) => !g.longTerm).toList();
-    final long = data.goals.where((g) => g.longTerm).toList();
+    bool shown(Goal g) => matches(_search, [g.name, g.category, g.notes]);
+    final short = data.goals.where((g) => !g.longTerm && shown(g)).toList();
+    final long = data.goals.where((g) => g.longTerm && shown(g)).toList();
+    final target = data.goals
+        .where((g) => !g.longTerm)
+        .fold<int>(0, (s, g) => s + g.targetCents);
+    final saved = data.goals.fold<int>(0, (s, g) => s + g.savedCents);
+    final archived = data.allGoals.where((g) => g.archived).toList();
     return PageBody(
       title: 'Goals',
       children: [
+        if (data.goals.isNotEmpty) ...[
+          ResponsiveGrid(
+            minWidth: 165,
+            children: [
+              StatCard(label: 'Goals', value: '${data.goals.length}'),
+              StatCard(label: 'Saved towards goals', value: money(saved)),
+              StatCard(label: 'Savings targets', value: money(target)),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (data.goals.length > 1)
+          SearchBox(onChanged: (v) => setState(() => _search = v)),
         heading('Savings goals', 'Vacation, emergency fund, car, renovation', false),
         if (short.isEmpty)
           const Panel(
@@ -64,6 +92,19 @@ class GoalsPage extends StatelessWidget {
             for (final g in long) InvestmentGoalCard(g, key: ValueKey(g.id)),
           ],
         ),
+        if (archived.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Panel(
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text('Archived goals (${archived.length})'),
+                children: [
+                  for (final g in archived) _goalHeader(context, g),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -71,11 +112,15 @@ class GoalsPage extends StatelessWidget {
 
 Widget _goalHeader(BuildContext context, Goal goal) => RecordTile(
       title: goal.name,
-      tags: [goal.category],
+      tags: [goal.category, if (goal.archived) 'Archived'],
       onEdit: () => editGoal(context, goal: goal),
       onDelete: () => deleteRecord(context, 'goals', goal.id, goal.name),
       menu: {
+        goal.archived ? 'Restore' : 'Archive': () =>
+            setArchived(context, 'goals', goal.id, !goal.archived),
         'History': () => showHistory(context, 'goals', goal.id, goal.name),
+        if (!goal.longTerm)
+          'Other uses of this amount': () => showAlternatives(context, goal),
       },
     );
 
@@ -164,6 +209,7 @@ class SavingsGoalCard extends StatelessWidget {
           if (goal.interestBps > 0)
             Text('Includes ${goal.interestBps / 100}% interest, as you entered.',
                 style: context.text.bodySmall),
+          ContributionTracker(goal: goal),
         ],
       ),
     );
@@ -211,6 +257,7 @@ class _InvestmentGoalCardState extends State<InvestmentGoalCard> {
           Fact('Contribution (${saved.frequency.label.toLowerCase()})',
               exactMoney(planned)),
           Fact('Time horizon', '${saved.years} years'),
+          ContributionTracker(goal: saved),
           const Divider(),
           Fact('Total contributions', money(moderate.contributedCents)),
           Fact('Estimated growth', money(moderate.growthCents)),

@@ -45,6 +45,10 @@ class Member {
   String get name => _str(row['name']);
   MemberRole get role => MemberRole.parse(_str(row['role']));
   DateTime? get birthDate => parseDate(row['birth_date'] as String?);
+
+  /// Whether the child has a Social Insurance Number, which an RESP grant
+  /// needs. The number itself is not stored.
+  bool get hasSin => _bool(row['has_sin']);
   int? get birthYear => birthDate?.year ?? _int(row['birth_year']);
 
   /// Monthly CPP at 65 in today's dollars, from My Service Canada Account.
@@ -64,9 +68,9 @@ class Member {
   int? get eduStartYear => _int(row['edu_start_year']);
   int? get eduCostCents => _int(row['edu_cost_cents']);
   int get eduYears => _int(row['edu_years']) ?? 4;
-  int? get supportedById => _int(row['supported_by_id']);
   String get province => _str(row['province'], 'ON');
   int? get retirementAge => _int(row['retirement_age']);
+  bool get archived => _bool(row['archived']);
 }
 
 class Income {
@@ -76,8 +80,25 @@ class Income {
   int get memberId => row['member_id']! as int;
   String get label => _str(row['label']);
 
-  /// employee, self_employed, pension or other
+  /// One of [IncomeType] by its stored name.
   String get employment => _str(row['employment'], 'employee');
+  IncomeType get type => IncomeType.parse(employment);
+
+  /// How often [amountCents] is received; yearly for a salary.
+  Frequency get per => Frequency.parse(_str(row['per'], 'annual'));
+
+  /// The amount is what arrives, with tax already taken off.
+  bool get amountIsNet => _bool(row['amount_net']);
+  bool get taxable => row['taxable'] == null || _bool(row['taxable']);
+  bool get temporary => _bool(row['temporary']);
+  DateTime? get startDate => parseDate(row['start_date'] as String?);
+  DateTime? get endDate => parseDate(row['end_date'] as String?);
+  String get notes => _str(row['notes']);
+  int? get lifeEventId => _int(row['life_event_id']);
+
+  bool activeOn(DateTime day) =>
+      (startDate == null || !startDate!.isAfter(day)) &&
+      (endDate == null || !endDate!.isBefore(day));
   bool get hourly => _str(row['basis']) == 'hourly';
 
   /// Annual salary, or the hourly wage when [hourly].
@@ -93,6 +114,89 @@ class Income {
 
   /// A cautious yearly figure for income that varies.
   int? get lowCents => _int(row['low_cents']);
+  bool get archived => _bool(row['archived']);
+}
+
+enum IncomeType {
+  employee('employee', 'Employment'),
+  selfEmployed('self_employed', 'Self-employment'),
+  rental('rental', 'Rental income'),
+  ccb('ccb', 'Canada Child Benefit'),
+  ei('ei', 'Employment Insurance'),
+  maternity('maternity', 'EI maternity benefit'),
+  parental('parental', 'EI parental benefit'),
+  government('government', 'Other government benefit'),
+  pension('pension', 'Pension'),
+  other('other', 'Other income');
+
+  const IncomeType(this.code, this.label);
+  final String code;
+  final String label;
+
+  /// Pay for work, which a leave or job loss reduces.
+  bool get isWork => this == employee || this == selfEmployed;
+  bool get isBenefit =>
+      this == ccb ||
+      this == ei ||
+      this == maternity ||
+      this == parental ||
+      this == government;
+
+  static IncomeType parse(String code) => IncomeType.values
+      .firstWhere((t) => t.code == code, orElse: () => IncomeType.other);
+}
+
+enum LifeEventKind {
+  newborn('Newborn child'),
+  adoption('Adoption'),
+  maternity('Maternity leave'),
+  parental('Parental leave'),
+  unpaidLeave('Unpaid leave'),
+  reducedHours('Reduced hours'),
+  jobLoss('Job loss'),
+  newJob('New job'),
+  retirement('Retirement'),
+  other('Other');
+
+  const LifeEventKind(this.label);
+  final String label;
+
+  bool get isChild => this == newborn || this == adoption;
+  bool get isLeave =>
+      this == maternity || this == parental || this == unpaidLeave;
+}
+
+/// A dated change to one person's circumstances. It never rewrites their
+/// records: while it is in effect their pay from work is scaled, and removing
+/// it restores what was there before.
+class LifeEvent {
+  LifeEvent(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  LifeEventKind get kind => LifeEventKind.values.firstWhere(
+      (k) => k.name == _str(row['kind']),
+      orElse: () => LifeEventKind.other);
+  int get memberId => row['member_id']! as int;
+  int? get childId => _int(row['child_id']);
+
+  /// The one job affected; null means all of their work.
+  int? get incomeId => _int(row['income_id']);
+  DateTime get start =>
+      parseDate(row['start_date'] as String?) ?? DateTime.utc(2000);
+  DateTime? get end => parseDate(row['end_date'] as String?);
+
+  /// Share of regular pay the work itself still pays.
+  int get workPayPct => _int(row['work_pay_pct']) ?? 100;
+  int get topupPct => _int(row['topup_pct']) ?? 0;
+
+  /// Regular pay plus any employer top-up, never above the usual pay.
+  int get payPct =>
+      workPayPct + topupPct > 100 ? 100 : workPayPct + topupPct;
+  String get notes => _str(row['notes']);
+  bool get archived => _bool(row['archived']);
+
+  bool activeOn(DateTime day) =>
+      !start.isAfter(day) && (end == null || !end!.isBefore(day));
 }
 
 class Deduction {
@@ -104,6 +208,7 @@ class Deduction {
   bool get pretax => _str(row['kind']) == 'pretax';
   int get amountCents => _int(row['amount_cents']) ?? 0;
   Frequency get frequency => Frequency.parse(_str(row['frequency']));
+  bool get archived => _bool(row['archived']);
 }
 
 enum AccountKind {
@@ -120,7 +225,8 @@ enum AccountKind {
   otherAsset('Other asset', false),
   creditCard('Credit card', true),
   lineOfCredit('Line of credit', true),
-  loan('Loan', true),
+  loan('Personal or car loan', true),
+  studentLoan('Student loan', true),
   mortgage('Mortgage balance', true),
   otherLiability('Other debt', true);
 
@@ -168,6 +274,29 @@ class Account {
   int? get rateBps => _int(row['rate_bps']);
   int? get minPaymentCents => _int(row['min_payment_cents']);
 
+  /// The earner whose pay is deposited here, and which of their incomes.
+  int? get salaryMemberId => _int(row['salary_member_id']);
+  int? get salaryIncomeId => _int(row['salary_income_id']);
+
+  /// Since when planned contributions are being tracked.
+  DateTime? get planStart => parseDate(row['plan_start'] as String?);
+
+  /// An RESP for several children.
+  bool get familyPlan => _str(row['resp_plan']) == 'family';
+  int? get fundingAccountId => _int(row['funding_account_id']);
+
+  /// The household's own figure for the yearly RESP grant, replacing the
+  /// estimate.
+  int? get expectedGrantCents => _int(row['expected_grant_cents']);
+
+  /// The property or vehicle this debt is secured against.
+  int? get securedById => _int(row['secured_by_id']);
+  DateTime? get maturityDate => parseDate(row['maturity_date'] as String?);
+  String get notes => _str(row['notes']);
+  String get make => _str(row['make']);
+  String get model => _str(row['model']);
+  int? get modelYear => _int(row['model_year']);
+
   /// What the money is invested in: xeqt, balanced, fixed or cash.
   String get holding => _str(row['holding']);
 
@@ -192,6 +321,16 @@ class Recurring {
   bool get variable => _bool(row['variable']);
   bool get paused => _bool(row['paused']);
   bool get archived => _bool(row['archived']);
+
+  /// The debt this payment pays down.
+  int? get debtAccountId => _int(row['debt_account_id']);
+
+  /// The property or vehicle this expense belongs to.
+  int? get assetId => _int(row['asset_id']);
+
+  /// Who is responsible; null when the household shares it.
+  int? get memberId => _int(row['member_id']);
+  String get notes => _str(row['notes']);
 
   int get annual => annualCents(amountCents, frequency, every: every, unit: unit);
 
@@ -224,6 +363,10 @@ class Budget {
   String get category => _str(row['category']);
   int get monthlyCents => _int(row['monthly_cents']) ?? 0;
   bool get isEstimate => _bool(row['is_estimate']);
+  String get name => _str(row['name']);
+  int? get memberId => _int(row['member_id']);
+  bool get archived => _bool(row['archived']);
+  String get title => name.isEmpty ? category : name;
 }
 
 class Entry {
@@ -242,6 +385,30 @@ class Entry {
       parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
 }
 
+/// Money actually set aside for one interval of a goal or investment plan.
+class Contribution {
+  Contribution(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+
+  /// Null for an account's own regular contribution.
+  int? get goalId => _int(row['goal_id']);
+
+  /// The account the money went into.
+  int get accountId => row['account_id']! as int;
+  int? get fromAccountId => _int(row['from_account_id']);
+  DateTime get periodStart =>
+      parseDate(row['period_start'] as String?) ?? DateTime.utc(2000);
+  int get plannedCents => _int(row['planned_cents']) ?? 0;
+  int get actualCents => _int(row['actual_cents']) ?? 0;
+  DateTime get date =>
+      parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  int? get entryId => _int(row['entry_id']);
+  int? get reversalEntryId => _int(row['reversal_entry_id']);
+  bool get createdEntry => _bool(row['created_entry']);
+  bool get done => _str(row['status']) == 'done';
+}
+
 class Goal {
   Goal(this.row);
   final DbRow row;
@@ -251,6 +418,10 @@ class Goal {
   String get category => _str(row['category']);
   int get targetCents => _int(row['target_cents']) ?? 0;
   int get savedCents => _int(row['saved_cents']) ?? 0;
+
+  int? get fundingAccountId => _int(row['funding_account_id']);
+  int? get savingAccountId => _int(row['saving_account_id']);
+  DateTime? get planStart => parseDate(row['plan_start'] as String?);
   DateTime? get targetDate => parseDate(row['target_date'] as String?);
   Frequency get frequency => Frequency.parse(_str(row['frequency']));
 
@@ -269,6 +440,8 @@ class Goal {
   bool get essential => _bool(row['essential']);
   bool get canDelay => row['can_delay'] == null || _bool(row['can_delay']);
   bool get partialOk => _bool(row['partial_ok']);
+  bool get archived => _bool(row['archived']);
+  String get notes => _str(row['notes']);
 }
 
 class Mortgage {
@@ -320,6 +493,24 @@ class TaxPosition {
   /// TFSA room on January 1 of [year] according to the CRA.
   int? get tfsaRoomCents => _int(row['tfsa_room_cents']);
   bool get tfsaHistoryComplete => _bool(row['tfsa_history_complete']);
+
+  /// When these figures were last entered from CRA documents.
+  DateTime? get confirmedOn => parseDate(row['confirmed_on'] as String?);
+
+  /// The deduction actually claimed on this year's return.
+  int? get rrspDeductedCents => _int(row['rrsp_deducted_cents']);
+}
+
+/// One RRSP contribution.
+class RrspMove {
+  RrspMove(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get memberId => row['member_id']! as int;
+  DateTime get date =>
+      parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  int get amountCents => _int(row['amount_cents']) ?? 0;
+  String get notes => _str(row['notes']);
 }
 
 class TfsaMove {
@@ -346,16 +537,80 @@ class RespYear {
   int? get basicCents => _int(row['basic_cents']);
   int get additionalCents => _int(row['additional_cents']) ?? 0;
   int get clbCents => _int(row['clb_cents']) ?? 0;
+
+  /// Taken out of the plan for the child that year.
+  int get withdrawalCents => _int(row['withdrawal_cents']) ?? 0;
 }
 
+enum PolicyKind {
+  life('Life insurance'),
+  disability('Disability (monthly benefit)'),
+  critical('Critical illness'),
+  home('Home insurance'),
+  auto('Auto insurance'),
+  health('Health and dental'),
+  other('Other insurance');
+
+  const PolicyKind(this.label);
+  final String label;
+}
+
+/// One insurance policy. Its coverage is protection, never an asset.
 class Policy {
   Policy(this.row);
   final DbRow row;
   int get id => row['id']! as int;
-  int get memberId => row['member_id']! as int;
 
-  /// life, disability (yearly benefit) or critical.
+  /// The insured person; null for household policies such as home insurance.
+  int? get memberId => _int(row['member_id']);
+
+  /// life, disability (yearly benefit), critical, home, auto, health or other.
   String get kind => _str(row['kind']);
+  PolicyKind get type => PolicyKind.values.firstWhere((k) => k.name == kind,
+      orElse: () => PolicyKind.other);
   int get coverageCents => _int(row['coverage_cents']) ?? 0;
   String get label => _str(row['label']);
+  String get title => label.isEmpty ? type.label : label;
+  int get premiumCents => _int(row['premium_cents']) ?? 0;
+  Frequency get frequency => Frequency.parse(_str(row['frequency']));
+  DateTime? get renewalDate => parseDate(row['renewal_date'] as String?);
+  DateTime? get expiryDate => parseDate(row['expiry_date'] as String?);
+  String get beneficiary => _str(row['beneficiary']);
+  String get notes => _str(row['notes']);
+  int? get accountId => _int(row['account_id']);
+  int? get assetId => _int(row['asset_id']);
+
+  /// The recurring bill that already records this premium, if any.
+  int? get recurringId => _int(row['recurring_id']);
+  bool get archived => _bool(row['archived']);
+  int get annualPremiumCents => annualCents(premiumCents, frequency);
+  bool expiredOn(DateTime day) =>
+      expiryDate != null && expiryDate!.isBefore(day);
+}
+
+/// One child of a family RESP.
+class RespBeneficiary {
+  RespBeneficiary(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get accountId => row['account_id']! as int;
+  int get memberId => row['member_id']! as int;
+}
+
+/// One person responsible for one dependant.
+class Supporter {
+  Supporter(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get dependantId => row['dependant_id']! as int;
+  int get supporterId => row['supporter_id']! as int;
+}
+
+/// A joint owner of an account, besides its main owner.
+class AccountOwner {
+  AccountOwner(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get accountId => row['account_id']! as int;
+  int get memberId => row['member_id']! as int;
 }

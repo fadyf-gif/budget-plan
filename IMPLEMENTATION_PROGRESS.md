@@ -1,0 +1,187 @@
+# Implementation progress: feature expansion
+
+Read this first in any new session, then check `git status` and the latest
+commit, and continue from **Next action**. A stage is complete only when its
+tests have passed in GitHub Actions.
+
+- Branch: `redesign/expansion`, from `redesign/advisor` (PR #2, which builds on
+  PR #1). Neither is merged.
+- There is no local Flutter. Push the branch and read the "Flutter CI" run:
+  analyze and tests first, then Android (APK and emulator test) and Windows.
+
+## Stage 0: audit (done)
+
+**Architecture.** `lib/data` (SQLite schema 3, typed row views, `Store` with
+audit log, backup and restore), `lib/engine` (all calculations, integer cents),
+`lib/screens`, `lib/ui`. Platform folders are generated in CI and adjusted by
+`tool/prepare_platforms.py`.
+
+**Already there.** Many accounts, debts, incomes, bills, goals and members can
+be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
+
+**Gaps found.**
+- One estimate per everyday category (`budgets.category` is unique).
+- Insurance has three kinds, no premium, dates or beneficiary.
+- Vehicles and properties have no details and no link to their loans.
+- One owner per account; one supporter per dependant.
+- Only accounts and bills can be archived.
+- Deleting a member or account cascades into incomes and transactions.
+
+**Calculation conflicts to fix.**
+1. One "Mortgage" bill suppresses the payment of *every* mortgage profile.
+2. One debt bill suppresses the minimum payment of *every* other debt.
+3. Bills, mortgage payments and debt minimums are assembled separately in
+   `HouseholdData.cashFlow`, `plannedByCategory` and `Planning`; they need one
+   source so premiums and payments are counted once.
+4. Stage 3: every income total must respect start and end dates, and
+   non-taxable benefits must bypass payroll estimates.
+5. Stage 8: a confirmed TFSA, RRSP or RESP contribution must also update the
+   room and grant records, once.
+
+## Plan
+
+| Stage | Database | Main work | State |
+|---|---|---|---|
+| 0 | | Audit and plan | Done |
+| 1 | v4 | Joint owners, archive everywhere, safe delete, several estimates per category, full insurance records, vehicle and property details, debt and bill links, one list of obligations | Done |
+| 2 | | Equity per property and vehicle, net worth groups | Done |
+| 3 | v5 | Income types and dates, life events | Done |
+| 4 | v6 | Several supporters per dependant, rules enforced by triggers | Done |
+| 5 | v7 | Annual RRSP/TFSA review and prompts | Done |
+| 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Done |
+| 7 | | Compact comparison when creating a short-term goal | Done |
+| 8 | v9 | Contribution confirmations as transfers, reversal | Done |
+| 9 | v10 | Salary deposit account per earner | Done |
+| 10 | | PIN lock with secure storage | Done |
+| 11 | | Integration review, builds, report | |
+
+Rules: migrations only add or copy, never drop data; a copy of the old database
+file is kept before upgrading; older backups stay restorable.
+
+## Stage 1 results
+
+Passed in run 49277274267 (commit 89cce00): analyze with no issues, 70 tests
+and 13 screen renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{household,planning,protection}.dart`,
+`lib/screens/{goals,household,spending,wealth}.dart`, `lib/screens/advisor/tax.dart`,
+`lib/ui/{adviser_editors,editors,forms,widgets}.dart`,
+`test/multiple_entries_test.dart` (new), `test/store_test.dart`.
+
+Behaviour changes to mention in the final report:
+- A debt's minimum payment now counts in cash flow when no bill covers it.
+- A person or account with history is archived, not deleted.
+
+Open: screens have only been checked by automated layout tests, not by eye.
+"Details" of a record is its card plus its change history.
+
+## Stage 2 results
+
+Passed in run 49397649514: analyze with no issues, 72 tests and 13 screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/engine/household.dart` (`netWorthBreakdown`, `assetSummary`),
+`lib/ui/breakdown.dart` (new), `lib/screens/{overview,wealth}.dart`,
+`lib/ui/editors.dart`, `test/equity_test.dart` (new).
+
+## Stage 3 results
+
+Passed in run 49400281246: analyze with no issues, all tests and screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 5),
+`lib/engine/{household,planning,protection}.dart`, `lib/screens/household.dart`,
+`lib/ui/editors.dart`, `test/life_events_test.dart` (new).
+
+Limits to report: a leave changes the current monthly rate, so tax during a
+partial year is approximate; EI amounts and eligibility are never assumed.
+
+## Stage 4 results
+
+Passed in run 49402687103: analyze with no issues, all tests and screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 6),
+`lib/engine/household.dart`, `lib/screens/household.dart`,
+`lib/ui/editors.dart`, `test/dependants_test.dart` (new).
+
+## Stage 5 results
+
+Passed in run 49448604537: analyze with no issues, 90 tests and 13 screen
+renders, Android APK build and emulator test, Windows build.
+
+Changed: `lib/data/{database,models,store}.dart` (schema 7),
+`lib/engine/{registered_prompts (new),registered_room,planning,household}.dart`,
+`lib/ui/{adviser_editors,prompts (new)}.dart`,
+`lib/screens/{overview,advisor/tax}.dart`,
+`test/registered_update_test.dart` (new), `test/advisor_journey_test.dart`.
+
+## Stage 6 results
+
+Schema 8. Run 49450019029: analyze clean, 96 tests + 13 screen renders, Android and Windows builds passed.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{resp_funding (new),household,planning}.dart`,
+`lib/ui/{editors,adviser_editors}.dart`,
+`lib/screens/{wealth,advisor/commitments}.dart`,
+`test/resp_plans_test.dart` (new).
+
+Decisions to report: only "has a SIN" is stored, not the number; a family
+plan shares contributions equally between its children.
+
+## Stage 7 results
+
+Run 49450722061 passed. `lib/engine/alternatives.dart`, `lib/ui/alternatives_dialog.dart`,
+`test/goal_alternatives_test.dart`. Popup after creating a short-term goal; also under
+"Other uses of this amount". Missing data is explained, nothing assumed.
+
+## Stage 8 results
+
+Schema 9 (`contributions` table, plan_start columns). Run 49491966429: analyze clean,
+109 tests + 13 screen renders, Android APK and emulator test, Windows build passed.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{contribution_plan (new),household}.dart`,
+`lib/ui/{contribution_tracker (new),editors}.dart`,
+`lib/screens/{goals,wealth}.dart`, `test/contributions_test.dart` (new).
+
+Behaviour: a confirmation adds a transfer (not spending, net worth unchanged), adds to goal
+savings, and records TFSA/RRSP/RESP year figures once. An existing transfer in the interval can
+be used instead of a new one. Undo adds an opposite transfer and keeps both on record; the
+interval can then be confirmed again. Transactions behind confirmations cannot be edited or
+deleted; goals with contribution history are archived, not deleted. Future intervals are not
+listed. Custom schedules and payroll-deducted accounts are not tracked.
+
+## Stage 9 results
+
+Schema 10. Run 49494185092: analyze clean, 115 tests + 13 screen renders, Android and Windows builds passed.
+`accounts.salary_member_id/salary_income_id` with unique indexes (one account per earner and per job),
+chequing-only and job-owner triggers; marking an account moves the mark; deposits are never counted as pay.
+
+## Stage 10 results
+
+No schema change. Run 49541311480: analyze clean, 125 tests + 13 screen renders, Android APK and emulator test,
+Windows build passed. `lib/services/{passcode,privacy}.dart`, `lib/ui/lock_screen.dart`, `test/passcode_test.dart`,
+`tool/prepare_platforms.py` (Android minSdk 23 and a FLAG_SECURE channel in the generated runner).
+
+Limits, stated honestly: only a salted PBKDF2 hash is kept, in platform secure storage; the database file is not
+encrypted; 4 digits are guessable, so mistakes are slowed (30 s doubling after 5). Forgotten passcode: remove it after a
+24-hour wait, data kept. Hiding from screenshots and recent apps is Android only (checked by build, not on a device);
+on Windows the app covers its own content when it loses focus. Not done: storing a child's SIN (only "has a SIN" is kept).
+
+## Sessions
+
+### 2026-12-13
+- Stage 0 done.
+
+### 2026-12-14
+- Stages 1 to 8 done.
+
+## Next action
+
+Stage 11 summary delivered in docs/EXPANSION_REPORT.md; open the pull request. Nothing else pending.
+
+## Known errors
+
+None known. Screens are checked by automated layout tests only, not by hand on a tablet.

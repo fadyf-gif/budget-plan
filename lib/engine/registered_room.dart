@@ -38,16 +38,42 @@ class RrspPosition {
 }
 
 /// Null when the deduction limit has not been entered.
-RrspPosition? rrspPosition(TaxPosition? p, {int scheduledCents = 0}) {
+RrspPosition? rrspPosition(TaxPosition? p,
+    {int scheduledCents = 0, int recordedCents = 0}) {
   final limit = p?.rrspLimitCents;
   if (p == null || limit == null) return null;
-  final contributed = math.max(p.rrspContributedCents, scheduledCents);
+  // The entered total and the records describe the same money: never added.
+  final contributed = [p.rrspContributedCents, recordedCents, scheduledCents]
+      .reduce(math.max);
   final available = contributed + p.rrspUndeductedCents;
   return RrspPosition(
     limitCents: limit,
     contributedCents: contributed,
     undeductedCents: p.rrspUndeductedCents,
     claimCents: p.rrspClaimCents ?? math.min(available, math.max(0, limit)),
+  );
+}
+
+/// Contributions of the year before that still have to be deducted: what a
+/// new year starts with. Null until that year's claim is recorded.
+int? carriedInto(TaxPosition? previous, {int recordedCents = 0}) {
+  final claimed = previous?.rrspDeductedCents;
+  if (previous == null || claimed == null) return null;
+  final contributed =
+      math.max(previous.rrspContributedCents, recordedCents);
+  return math.max(0, previous.rrspUndeductedCents + contributed - claimed);
+}
+
+/// This year's TFSA activity across all of one person's accounts.
+({int limit, int contributed, int withdrawn}) tfsaYear(
+    int year, Iterable<TfsaMove> moves) {
+  int sum(bool withdrawals) => moves
+      .where((m) => m.date.year == year && m.withdrawal == withdrawals)
+      .fold(0, (s, m) => s + m.amountCents);
+  return (
+    limit: tfsaLimitFor(year),
+    contributed: sum(false),
+    withdrawn: sum(true),
   );
 }
 

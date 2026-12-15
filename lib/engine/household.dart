@@ -32,9 +32,14 @@ class MemberPay {
     required this.rrspSavingsCents,
     required this.fhsaSavingsCents,
     required this.notes,
+    this.benefitNetCents = 0,
     this.estimate,
     this.input,
   });
+
+  /// The part of [netCents] that comes from benefits rather than work or
+  /// investments.
+  final int benefitNetCents;
 
   final Member member;
   final PaySource source;
@@ -90,23 +95,122 @@ class CashFlow {
   int get unallocatedCents => surplusCents - savingsCents;
 }
 
+/// A regular payment the household is committed to, however it was recorded.
+class Obligation {
+  const Obligation(this.name, this.category, this.annualCents, this.source,
+      {this.debtId, this.assetId});
+
+  /// The debt this payment pays down.
+  final int? debtId;
+
+  /// The property or vehicle this payment belongs to.
+  final int? assetId;
+  final String name;
+  final String category;
+  final int annualCents;
+
+  /// bill, premium, mortgage or minimum.
+  final String source;
+}
+
+/// What the household owns and owes, each record counted once. The equity
+/// figures are another view of the same records, not additional money.
+class NetWorthBreakdown {
+  const NetWorthBreakdown({
+    required this.cashCents,
+    required this.investmentCents,
+    required this.registeredCents,
+    required this.propertyCents,
+    required this.vehicleCents,
+    required this.otherAssetCents,
+    required this.mortgageCents,
+    required this.otherDebtCents,
+    required this.homeDebtCents,
+    required this.vehicleDebtCents,
+  });
+
+  final int cashCents;
+  final int investmentCents;
+  final int registeredCents;
+  final int propertyCents;
+  final int vehicleCents;
+  final int otherAssetCents;
+  final int mortgageCents;
+  final int otherDebtCents;
+
+  /// Every mortgage, plus other debts secured on a property.
+  final int homeDebtCents;
+  final int vehicleDebtCents;
+
+  int get assetsCents =>
+      cashCents +
+      investmentCents +
+      registeredCents +
+      propertyCents +
+      vehicleCents +
+      otherAssetCents;
+  int get liabilitiesCents => mortgageCents + otherDebtCents;
+  int get netWorthCents => assetsCents - liabilitiesCents;
+  int get homeEquityCents => propertyCents - homeDebtCents;
+  int get vehicleEquityCents => vehicleCents - vehicleDebtCents;
+}
+
+/// One home or vehicle with everything recorded against it.
+class AssetSummary {
+  const AssetSummary({
+    required this.asset,
+    required this.valueCents,
+    required this.debts,
+    required this.owedCents,
+    required this.monthlyPaymentCents,
+    required this.expenses,
+  });
+
+  final Account asset;
+  final int valueCents;
+  final List<Account> debts;
+  final int owedCents;
+  final int monthlyPaymentCents;
+
+  /// Running costs tagged to it, without the loan payments.
+  final List<Obligation> expenses;
+
+  int get equityCents => valueCents - owedCents;
+  int get monthlyExpenseCents =>
+      expenses.fold<int>(0, (s, o) => s + o.annualCents) ~/ 12;
+}
+
+const debtPaymentCategories = {'Car payments', 'Loan payments', 'Credit cards'};
+
 class HouseholdData {
   HouseholdData({
     required this.settings,
-    required this.members,
-    required this.incomes,
-    required this.deductions,
+    required List<Member> members,
+    required List<Income> incomes,
+    required List<Deduction> deductions,
     required this.accounts,
     required this.recurring,
-    required this.budgets,
+    required List<Budget> budgets,
     required this.entries,
-    required this.goals,
+    this.contributions = const [],
+    required List<Goal> goals,
+    this.accountOwners = const [],
     this.mortgages = const [],
     this.positions = const [],
     this.tfsaMoves = const [],
+    this.rrspMoves = const [],
     this.respYears = const [],
-    this.policies = const [],
-  });
+    List<Policy> policies = const [],
+    this.lifeEvents = const [],
+    this.supporters = const [],
+    this.respBeneficiaries = const [],
+    this.asOf,
+  })  : allMembers = members,
+        allIncomes = incomes,
+        allDeductions = deductions,
+        allBudgets = budgets,
+        allGoals = goals,
+        allPolicies = policies;
 
   factory HouseholdData.empty() => HouseholdData(
         settings: const {},
@@ -121,19 +225,259 @@ class HouseholdData {
       );
 
   final Map<String, String> settings;
-  final List<Member> members;
-  final List<Income> incomes;
-  final List<Deduction> deductions;
   final List<Account> accounts;
+  final List<AccountOwner> accountOwners;
   final List<Recurring> recurring;
-  final List<Budget> budgets;
   final List<Entry> entries;
-  final List<Goal> goals;
   final List<Mortgage> mortgages;
   final List<TaxPosition> positions;
   final List<TfsaMove> tfsaMoves;
+  final List<RrspMove> rrspMoves;
+
+  /// RRSP contributions recorded for one person in one calendar year.
+  int rrspRecorded(int memberId, int year) => rrspMoves
+      .where((m) => m.memberId == memberId && m.date.year == year)
+      .fold(0, (s, m) => s + m.amountCents);
   final List<RespYear> respYears;
-  final List<Policy> policies;
+
+  /// Everything stored, archived records included.
+  final List<Member> allMembers;
+  final List<Income> allIncomes;
+  final List<Deduction> allDeductions;
+  final List<Budget> allBudgets;
+  final List<Goal> allGoals;
+  final List<Contribution> contributions;
+  final List<Policy> allPolicies;
+  final List<LifeEvent> lifeEvents;
+  final List<Supporter> supporters;
+  final List<RespBeneficiary> respBeneficiaries;
+
+  /// The children an RESP is for.
+  List<Member> beneficiariesOf(Account account) => [
+        if (account.familyPlan)
+          for (final link in respBeneficiaries)
+            if (link.accountId == account.id)
+              if (member(link.memberId) case final m? when !m.archived) m,
+        if (!account.familyPlan)
+          if (member(account.beneficiaryId) case final m?) m,
+      ];
+
+  /// How much of [cents] in an RESP counts for one child. A family plan is
+  /// shared equally, with the odd cents going to the first children.
+  int respShare(Account account, int memberId, int cents) {
+    final children = beneficiariesOf(account);
+    final place = children.indexWhere((m) => m.id == memberId);
+    if (place < 0) return 0;
+    return cents ~/ children.length + (place < cents % children.length ? 1 : 0);
+  }
+
+  Iterable<Account> get resps =>
+      openAccounts.where((a) => a.kind == AccountKind.resp);
+
+  /// Planned yearly RESP contributions for one child, across every plan.
+  int respYearlyFor(int memberId) => resps.fold(
+      0, (s, a) => s + respShare(a, memberId, a.annualContributionCents));
+
+  /// The people responsible for [member].
+  List<Member> supportersOf(Member member) => [
+        for (final link in supporters)
+          if (link.dependantId == member.id)
+            if (this.member(link.supporterId) case final m? when !m.archived) m,
+      ];
+
+  /// The dependants [member] is responsible for.
+  List<Member> dependantsOf(Member member) => [
+        for (final link in supporters)
+          if (link.supporterId == member.id)
+            if (this.member(link.dependantId) case final m? when !m.archived) m,
+      ];
+
+  /// The day incomes and life events are judged on. Null ignores dates.
+  final DateTime? asOf;
+
+  /// The same records seen on another day.
+  HouseholdData at(DateTime day, {int? withoutEvent}) => HouseholdData(
+        asOf: day,
+        settings: settings,
+        members: allMembers,
+        incomes: withoutEvent == null
+            ? allIncomes
+            : allIncomes
+                .where((i) => i.lifeEventId != withoutEvent)
+                .toList(),
+        deductions: allDeductions,
+        accounts: accounts,
+        accountOwners: accountOwners,
+        recurring: recurring,
+        budgets: allBudgets,
+        entries: entries,
+        goals: allGoals,
+        contributions: contributions,
+        mortgages: mortgages,
+        positions: positions,
+        tfsaMoves: tfsaMoves,
+        rrspMoves: rrspMoves,
+        respYears: respYears,
+        policies: allPolicies,
+        supporters: supporters,
+        respBeneficiaries: respBeneficiaries,
+        lifeEvents: withoutEvent == null
+            ? lifeEvents
+            : lifeEvents.where((e) => e.id != withoutEvent).toList(),
+      );
+
+  /// The share of their regular pay [income] still brings in.
+  int workPayPct(Income income) {
+    final day = asOf;
+    if (day == null || !income.type.isWork) return 100;
+    var pct = 100;
+    for (final e in lifeEvents) {
+      if (e.archived ||
+          e.memberId != income.memberId ||
+          !e.activeOn(day) ||
+          (e.incomeId != null && e.incomeId != income.id)) {
+        continue;
+      }
+      // A job that starts with or after the event is not the one it affects.
+      if (income.startDate != null && !income.startDate!.isBefore(e.start)) {
+        continue;
+      }
+      if (e.payPct < pct) pct = e.payPct;
+    }
+    return pct;
+  }
+
+  /// Monthly cash flow with and without one event, on the day it matters.
+  (CashFlow, CashFlow) eventImpact(LifeEvent event, DateTime today) {
+    final day = event.start.isAfter(today) ? event.start : today;
+    return (
+      at(day, withoutEvent: event.id).cashFlow(day),
+      at(day).cashFlow(day),
+    );
+  }
+
+  /// The records that count: archived ones are left out of every calculation.
+  late final List<Member> members =
+      allMembers.where((m) => !m.archived).toList();
+  late final Set<int> _activeIds = {for (final m in members) m.id};
+  late final List<Income> incomes = allIncomes
+      .where((i) =>
+          !i.archived &&
+          _activeIds.contains(i.memberId) &&
+          (asOf == null || i.activeOn(asOf!)))
+      .toList();
+  late final List<Deduction> deductions = allDeductions
+      .where((d) => !d.archived && _activeIds.contains(d.memberId))
+      .toList();
+  late final List<Budget> budgets =
+      allBudgets.where((b) => !b.archived).toList();
+  late final List<Goal> goals = allGoals.where((g) => !g.archived).toList();
+  late final List<Policy> policies =
+      allPolicies.where((p) => !p.archived).toList();
+
+  /// The estimate the category's "Set amount" control edits.
+  Budget? mainBudget(String category) => budgets
+      .where((b) =>
+          b.category == category && b.name.isEmpty && b.memberId == null)
+      .firstOrNull;
+
+  /// The main owner followed by any joint owners.
+  List<Member> ownersOf(Account account) => [
+        if (member(account.ownerId) case final m?) m,
+        for (final link in accountOwners)
+          if (link.accountId == account.id && link.memberId != account.ownerId)
+            if (member(link.memberId) case final m?) m,
+      ];
+
+  /// Debts secured against a property or vehicle.
+  List<Account> debtsSecuredBy(int assetId) => [
+        for (final a in openAccounts)
+          if (a.kind.isLiability && a.securedById == assetId) a,
+      ];
+
+  /// An asset's value less the debts secured against it. Those debts are the
+  /// same records counted in liabilities, so nothing is subtracted twice from
+  /// net worth.
+  int equityOf(Account asset) => debtsSecuredBy(asset.id)
+      .fold(balanceOf(asset), (s, d) => s - balanceOf(d));
+
+  NetWorthBreakdown netWorthBreakdown() {
+    var cash = 0, investments = 0, registered = 0, property = 0;
+    var vehicles = 0, other = 0, mortgageDebt = 0, otherDebt = 0;
+    var homeDebt = 0, vehicleDebt = 0;
+    for (final a in openAccounts) {
+      final balance = balanceOf(a);
+      final kind = a.kind;
+      if (kind.isLiability) {
+        final securedOn = account(a.securedById)?.kind;
+        if (kind == AccountKind.mortgage) {
+          mortgageDebt += balance;
+        } else {
+          otherDebt += balance;
+        }
+        if (securedOn == AccountKind.vehicle) {
+          vehicleDebt += balance;
+        } else if (securedOn == AccountKind.property ||
+            kind == AccountKind.mortgage) {
+          homeDebt += balance;
+        }
+      } else if (kind.isCashLike) {
+        cash += balance;
+      } else if (kind.isRegistered) {
+        registered += balance;
+      } else if (kind == AccountKind.investment) {
+        investments += balance;
+      } else if (kind == AccountKind.property) {
+        property += balance;
+      } else if (kind == AccountKind.vehicle) {
+        vehicles += balance;
+      } else {
+        other += balance;
+      }
+    }
+    return NetWorthBreakdown(
+      cashCents: cash,
+      investmentCents: investments,
+      registeredCents: registered,
+      propertyCents: property,
+      vehicleCents: vehicles,
+      otherAssetCents: other,
+      mortgageCents: mortgageDebt,
+      otherDebtCents: otherDebt,
+      homeDebtCents: homeDebt,
+      vehicleDebtCents: vehicleDebt,
+    );
+  }
+
+  /// A property or vehicle with its loans, payments and running costs.
+  AssetSummary assetSummary(Account asset, DateTime today) {
+    final debts = debtsSecuredBy(asset.id);
+    final ids = {for (final d in debts) d.id};
+    final committed = obligations(today);
+    return AssetSummary(
+      asset: asset,
+      valueCents: balanceOf(asset),
+      debts: debts,
+      owedCents: debts.fold(0, (s, d) => s + balanceOf(d)),
+      monthlyPaymentCents: committed
+              .where((o) => ids.contains(o.debtId))
+              .fold<int>(0, (s, o) => s + o.annualCents) ~/
+          12,
+      expenses: [
+        for (final o in committed)
+          if (o.assetId == asset.id && o.debtId == null) o,
+      ],
+    );
+  }
+
+  /// Mortgages not yet tied to a property, so no single home shows them.
+  List<Account> get unlinkedMortgages => [
+        for (final a in openAccounts)
+          if (a.kind == AccountKind.mortgage &&
+              account(a.securedById) == null &&
+              balanceOf(a) > 0)
+            a,
+      ];
 
   int? intSetting(String key) => int.tryParse(settings[key] ?? '');
 
@@ -156,13 +500,36 @@ class HouseholdData {
   String get name => settings['household_name'] ?? 'Your household';
   bool get onboarded => settings['onboarded'] == '1';
 
-  Member? member(int? id) => members.where((m) => m.id == id).firstOrNull;
+  /// Looks a person up even when archived, so history keeps its names.
+  Member? member(int? id) => allMembers.where((m) => m.id == id).firstOrNull;
   Account? account(int? id) => accounts.where((a) => a.id == id).firstOrNull;
 
   List<Member> get earners => members
       .where((m) =>
           m.role == MemberRole.earner || incomes.any((i) => i.memberId == m.id))
       .toList();
+
+  /// The account where [memberId]'s pay is deposited, if one is marked.
+  Account? salaryAccountFor(int memberId) => openAccounts
+      .where((a) => a.salaryMemberId == memberId)
+      .firstOrNull;
+
+  /// The account an income's pay goes to: its own designation, otherwise the
+  /// earner's main salary account.
+  Account? salaryAccountOfIncome(Income income) =>
+      openAccounts.where((a) => a.salaryIncomeId == income.id).firstOrNull ??
+      openAccounts
+          .where((a) =>
+              a.salaryMemberId == income.memberId && a.salaryIncomeId == null)
+          .firstOrNull;
+
+  /// Earners with a work income but no account marked for their pay.
+  List<Member> get earnersWithoutSalaryAccount => [
+        for (final m in members)
+          if (incomes.any((i) => i.memberId == m.id && i.type.isWork) &&
+              salaryAccountFor(m.id) == null)
+            m
+      ];
 
   List<Account> get openAccounts =>
       accounts.where((a) => !a.archived).toList();
@@ -234,18 +601,38 @@ class HouseholdData {
     var employment = 0;
     var other = 0;
     var selfEmployed = false;
+    // Amounts already after tax, or not taxed at all, go straight to net.
+    var settled = 0;
+    var settledBenefits = 0;
+    var taxedBenefits = 0;
+    var fullWork = 0;
+    var paidWork = 0;
     for (final i in own) {
       final base = i.hourly
           ? mulDivRound(i.amountCents, i.hoursX100 * 52, 100)
-          : i.amountCents;
-      if (i.employment == 'employee') {
-        employment += base + i.bonusCents;
-        other += i.otherTaxableCents;
+          : annualCents(i.amountCents, i.per);
+      final pct = workPayPct(i);
+      final full = base + i.bonusCents + i.otherTaxableCents;
+      final paid = mulDivRound(full, pct, 100);
+      if (i.type.isWork) {
+        fullWork += full;
+        paidWork += paid;
+      }
+      if (i.amountIsNet || !i.taxable) {
+        settled += paid;
+        if (i.type.isBenefit) settledBenefits += paid;
+      } else if (i.type == IncomeType.employee) {
+        employment += mulDivRound(base + i.bonusCents, pct, 100);
+        other += mulDivRound(i.otherTaxableCents, pct, 100);
       } else {
-        other += base + i.bonusCents + i.otherTaxableCents;
-        if (i.employment == 'self_employed') selfEmployed = true;
+        other += paid;
+        if (i.type.isBenefit) taxedBenefits += paid;
+        if (i.type == IncomeType.selfEmployed && paid > 0) selfEmployed = true;
       }
     }
+    // Payroll deductions and workplace savings shrink with the pay.
+    int withPay(int yearly) =>
+        fullWork == 0 ? yearly : mulDivRound(yearly, paidWork, fullWork);
 
     var payrollRrsp = 0;
     var personalRrsp = 0;
@@ -255,7 +642,7 @@ class HouseholdData {
     for (final a in openAccounts.where((a) => a.ownerId == member.id)) {
       if (a.kind == AccountKind.rrsp) {
         if (a.viaPayroll) {
-          payrollRrsp += a.annualContributionCents;
+          payrollRrsp += withPay(a.annualContributionCents);
         } else {
           personalRrsp += a.annualContributionCents;
         }
@@ -270,7 +657,7 @@ class HouseholdData {
     var pretax = 0;
     var aftertax = 0;
     for (final d in deductions.where((d) => d.memberId == member.id)) {
-      final yearly = annualCents(d.amountCents, d.frequency);
+      final yearly = withPay(annualCents(d.amountCents, d.frequency));
       if (d.pretax) {
         pretax += yearly;
       } else {
@@ -278,9 +665,14 @@ class HouseholdData {
       }
     }
 
-    final gross = employment + other;
-    final frequency =
-        own.isEmpty ? Frequency.biweekly : own.first.payFrequency;
+    final taxed = own
+        .where((i) => !i.amountIsNet && i.taxable && workPayPct(i) > 0)
+        .toList();
+    final gross = employment + other + settled;
+    final frequency = own.isEmpty
+        ? Frequency.biweekly
+        : (own.where((i) => i.type.isWork).firstOrNull ?? own.first)
+            .payFrequency;
     final input = PayInput(
       employmentCents: employment,
       otherTaxableCents: other,
@@ -289,11 +681,11 @@ class HouseholdData {
       aftertaxDeductionsCents: aftertax,
     );
 
-    final confirmed =
-        own.isNotEmpty && own.every((i) => i.netPerPayCents != null);
+    final confirmed = taxed.isNotEmpty &&
+        taxed.every((i) => i.netPerPayCents != null && workPayPct(i) == 100);
     final supported = member.province == PayrollEngine.supportedProvince;
     PayResult? estimate;
-    if (supported && !selfEmployed && gross > 0) {
+    if (supported && !selfEmployed && employment + other > 0) {
       estimate = PayrollEngine.calculate(input, year: year);
     }
 
@@ -301,13 +693,20 @@ class HouseholdData {
     int? net;
     if (confirmed) {
       source = PaySource.confirmed;
-      net = own.fold<int>(
-          0,
-          (s, i) =>
-              s + annualCents(i.netPerPayCents!, i.payFrequency));
+      net = settled +
+          taxed.fold<int>(
+              0,
+              (s, i) =>
+                  s + annualCents(i.netPerPayCents!, i.payFrequency));
     } else if (estimate != null) {
       source = PaySource.estimated;
-      net = estimate.netCents;
+      net = estimate.netCents + settled;
+    } else if (taxed.isEmpty && own.isNotEmpty) {
+      // Nothing left to work out tax on.
+      source = own.any((i) => i.isEstimate)
+          ? PaySource.estimated
+          : PaySource.confirmed;
+      net = settled;
     } else {
       source = PaySource.missing;
       if (own.isEmpty) {
@@ -321,6 +720,28 @@ class HouseholdData {
       } else {
         notes.add('Enter a salary or wage for ${member.name}.');
       }
+    }
+    if (own.any((i) => workPayPct(i) < 100)) {
+      notes.add(
+          'A life event reduces pay from work now. Figures show the current rate as a yearly amount, so the tax estimate is approximate.');
+    }
+
+    // Benefits left after their share of the tax.
+    var benefitNet = settledBenefits;
+    if (taxedBenefits > 0 && net != null) {
+      benefitNet += estimate == null
+          ? taxedBenefits
+          : estimate.netCents -
+              PayrollEngine.calculate(
+                      PayInput(
+                        employmentCents: employment,
+                        otherTaxableCents: other - taxedBenefits,
+                        payrollRrspCents: payrollRrsp,
+                        pretaxDeductionsCents: pretax,
+                        aftertaxDeductionsCents: aftertax,
+                      ),
+                      year: year)
+                  .netCents;
     }
 
     var rrspDeductible = payrollRrsp + personalRrsp;
@@ -371,6 +792,7 @@ class HouseholdData {
       rrspSavingsCents: rrspSavings,
       fhsaSavingsCents: fhsaSavings,
       notes: notes,
+      benefitNetCents: benefitNet,
       estimate: estimate,
       input: input,
     );
@@ -383,6 +805,7 @@ class HouseholdData {
       recurring.where((r) => r.activeOn(day));
 
   CashFlow cashFlow(DateTime today) {
+    if (asOf != null && asOf != today) return at(today).cashFlow(today);
     final pays = pay(today.year);
     var gross = 0;
     var net = 0;
@@ -397,14 +820,8 @@ class HouseholdData {
         net += p.netCents!;
       }
     }
-    var fixed = activeRecurring(today).fold<int>(0, (s, r) => s + r.annual);
-    // A mortgage described in detail counts once, unless it is already
-    // entered as a recurring payment.
-    if (!activeRecurring(today).any((r) => r.category == 'Mortgage')) {
-      for (final (a, m) in openMortgages) {
-        fixed += annualMortgagePayment(m, balanceOf(a));
-      }
-    }
+    final fixed =
+        obligations(today).fold<int>(0, (s, o) => s + o.annualCents);
     final variable = budgets.fold<int>(0, (s, b) => s + b.monthlyCents);
     final savings = openAccounts
         .where((a) => !(a.viaPayroll && a.kind == AccountKind.rrsp))
@@ -420,11 +837,95 @@ class HouseholdData {
     );
   }
 
-  /// Planned monthly spending by category (recurring plus estimates).
+  /// Every committed payment, each counted once. Cash flow, spending by
+  /// category and the adviser all read this list.
+  ///
+  /// * Active recurring bills.
+  /// * Insurance premiums that no bill already records.
+  /// * For each debt still owed: nothing if a bill pays it, otherwise the
+  ///   mortgage payment or the minimum payment recorded on the debt.
+  ///
+  /// A bill linked to a debt covers that debt. A mortgage or debt bill with no
+  /// link covers one otherwise uncovered debt of its kind.
+  List<Obligation> obligations(DateTime today) {
+    final bills = activeRecurring(today).toList();
+    final billIds = {for (final r in recurring) r.id};
+    final premiums = [
+      for (final p in policies)
+        if (p.premiumCents > 0 &&
+            !p.expiredOn(today) &&
+            !billIds.contains(p.recurringId))
+          Obligation(p.title, 'Insurance', p.annualPremiumCents, 'premium',
+              assetId: p.assetId),
+    ];
+
+    final owed = [
+      for (final a in openAccounts)
+        if (a.kind.isLiability && balanceOf(a) > 0) a,
+    ];
+    final linked = {for (final r in bills) r.debtAccountId};
+    final uncovered = owed.where((a) => !linked.contains(a.id)).toList();
+    final paysFor = <int, int>{
+      for (final r in bills)
+        if (r.debtAccountId != null) r.id: r.debtAccountId!,
+    };
+    void cover(Recurring bill, bool Function(Account) preferred,
+        bool Function(Account) allowed) {
+      final match = uncovered.where((a) => preferred(a) && allowed(a)).firstOrNull ??
+          uncovered.where(allowed).firstOrNull;
+      if (match != null) {
+        uncovered.remove(match);
+        paysFor[bill.id] = match.id;
+      }
+    }
+
+    for (final r in bills.where((r) => r.debtAccountId == null)) {
+      if (r.category == 'Mortgage') {
+        cover(r, (a) => true, (a) => a.kind == AccountKind.mortgage);
+      } else if (debtPaymentCategories.contains(r.category)) {
+        cover(
+            r,
+            (a) => switch (r.category) {
+                  'Credit cards' => a.kind == AccountKind.creditCard,
+                  'Car payments' =>
+                    account(a.securedById)?.kind == AccountKind.vehicle,
+                  _ => a.kind == AccountKind.loan,
+                },
+            (a) => a.kind != AccountKind.mortgage);
+      }
+    }
+
+    final result = [
+      for (final r in bills)
+        Obligation(r.name, r.category, r.annual, 'bill',
+            debtId: paysFor[r.id], assetId: r.assetId),
+      ...premiums,
+    ];
+    for (final a in uncovered) {
+      if (a.kind == AccountKind.mortgage) {
+        final profile = mortgages.where((m) => m.accountId == a.id).firstOrNull;
+        if (profile != null) {
+          result.add(Obligation(a.name, 'Mortgage',
+              annualMortgagePayment(profile, balanceOf(a)), 'mortgage',
+              debtId: a.id));
+        }
+      } else if ((a.minPaymentCents ?? 0) > 0) {
+        result.add(Obligation(
+            a.name,
+            a.kind == AccountKind.creditCard ? 'Credit cards' : 'Loan payments',
+            a.minPaymentCents! * 12,
+            'minimum',
+            debtId: a.id));
+      }
+    }
+    return result;
+  }
+
+  /// Planned monthly spending by category (commitments plus estimates).
   Map<String, int> plannedByCategory(DateTime today) {
     final annual = <String, int>{};
-    for (final r in activeRecurring(today)) {
-      annual[r.category] = (annual[r.category] ?? 0) + r.annual;
+    for (final o in obligations(today)) {
+      annual[o.category] = (annual[o.category] ?? 0) + o.annualCents;
     }
     final result = {
       for (final e in annual.entries) e.key: monthlyFromAnnual(e.value),
@@ -460,37 +961,57 @@ class HouseholdData {
     return result;
   }
 
+  /// The basic grant this account's planned contributions would earn in
+  /// [year]. The limit is per child, across all of the child's plans.
   GrantEstimate grantFor(Account account, int year) {
-    final beneficiary = member(account.beneficiaryId);
-    // The grant limit is per child, across all of the child's RESPs.
-    final siblings = openAccounts
-        .where((a) =>
-            a.kind == AccountKind.resp &&
-            account.beneficiaryId != null &&
-            a.beneficiaryId == account.beneficiaryId)
-        .toList();
-    final total = siblings.isEmpty
-        ? account.annualContributionCents
-        : siblings.fold<int>(0, (s, a) => s + a.annualContributionCents);
-    final whole = basicCesg(
-      annualContributionCents: total,
-      year: year,
-      beneficiaryBirthYear: beneficiary?.birthYear,
-      grantReceivedCents: account.grantReceivedCents,
-    );
-    if (whole.cents == null || siblings.length < 2 || total == 0) return whole;
+    final children = beneficiariesOf(account);
+    if (children.isEmpty) {
+      return basicCesg(
+          annualContributionCents: account.annualContributionCents,
+          year: year);
+    }
+    var cents = 0;
+    var years = 0;
+    var shared = account.familyPlan;
+    GrantEstimate? last;
+    for (final child in children) {
+      final total = respYearlyFor(child.id);
+      final own =
+          respShare(account, child.id, account.annualContributionCents);
+      final whole = basicCesg(
+        annualContributionCents: total,
+        year: year,
+        beneficiaryBirthYear: child.birthYear,
+        grantReceivedCents:
+            account.familyPlan ? null : account.grantReceivedCents,
+      );
+      if (whole.cents == null) return whole;
+      if (total != own) shared = true;
+      cents += total == 0 ? 0 : mulDivRound(whole.cents!, own, total);
+      if (whole.yearsRemaining > years) years = whole.yearsRemaining;
+      last = whole;
+    }
     return GrantEstimate(
-      mulDivRound(whole.cents!, account.annualContributionCents, total),
-      '${whole.note} Shared between this child\'s RESPs by contribution.',
-      yearsRemaining: whole.yearsRemaining,
+      cents,
+      shared
+          ? '${last!.note} Worked out per child and shared between plans by contribution.'
+          : last!.note,
+      yearsRemaining: years,
     );
   }
 
   /// Years to project an account and why that horizon was chosen.
   (int, String) horizonFor(Account account, int year) {
-    final owner = member(account.kind == AccountKind.resp
-        ? account.beneficiaryId
+    var owner = member(account.kind == AccountKind.resp
+        ? (account.familyPlan ? null : account.beneficiaryId)
         : account.ownerId);
+    // A family plan runs until its youngest child is ready for school.
+    if (account.kind == AccountKind.resp && account.familyPlan) {
+      for (final child in beneficiariesOf(account)) {
+        final born = child.birthYear;
+        if (born != null && born > (owner?.birthYear ?? 0)) owner = child;
+      }
+    }
     final born = owner?.birthYear;
     if (account.kind == AccountKind.rrsp && born != null) {
       final age = owner!.retirementAge ?? defaultRetirementAge;

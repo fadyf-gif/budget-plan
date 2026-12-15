@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../core/dates.dart';
+import '../core/iterable.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/registered.dart';
 import '../engine/tax_tables.dart';
+import '../ui/adviser_editors.dart';
+import '../ui/breakdown.dart';
+import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
@@ -17,13 +22,24 @@ class WealthPage extends StatefulWidget {
 
 class _WealthPageState extends State<WealthPage> {
   bool _archived = false;
+  String _search = '';
 
   @override
   Widget build(BuildContext context) {
     final store = AppScope.store(context);
     final data = store.data;
-    final visible =
-        data.accounts.where((a) => _archived || !a.archived).toList();
+    final visible = data.accounts
+        .where((a) =>
+            (_archived || !a.archived) &&
+            matches(_search, [
+              a.name,
+              a.kind.label,
+              a.make,
+              a.model,
+              a.notes,
+              for (final m in data.ownersOf(a)) m.name,
+            ]))
+        .toList();
     final table = TaxTable.forYear(store.today.year);
     Widget group(String title, bool Function(AccountKind) match, String empty,
         AccountKind kind) {
@@ -45,7 +61,10 @@ class _WealthPageState extends State<WealthPage> {
               ),
             ]),
           ),
-          if (list.isEmpty) Panel(child: Missing(empty)),
+          if (list.isEmpty)
+            Panel(
+                child: Missing(
+                    _search.isEmpty ? empty : 'Nothing matches that search.')),
           ResponsiveGrid(
             minWidth: 360,
             children: [for (final a in list) AccountCard(a)],
@@ -77,6 +96,14 @@ class _WealthPageState extends State<WealthPage> {
                 value: money(data.registeredCents)),
           ],
         ),
+        if (data.openAccounts.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const NetWorthBreakdownPanel(),
+        ],
+        if (data.accounts.length > 1) ...[
+          const SizedBox(height: 8),
+          SearchBox(onChanged: (v) => setState(() => _search = v)),
+        ],
         group(
             'Registered savings',
             (k) => k.isRegistered,
@@ -110,19 +137,42 @@ class AccountCard extends StatelessWidget {
     final data = store.data;
     final a = account;
     final balance = data.balanceOf(a);
-    final owner = data.member(a.ownerId);
-    final beneficiary = data.member(a.beneficiaryId);
+    final owners = data.ownersOf(a);
+    final children = a.kind == AccountKind.resp
+        ? data.beneficiariesOf(a)
+        : const <Member>[];
+    final secured = data.account(a.securedById);
+    final physical =
+        a.kind == AccountKind.property || a.kind == AccountKind.vehicle;
+    final described = [
+      if (a.modelYear != null) '${a.modelYear}',
+      a.make,
+      a.model,
+    ].where((s) => s.isNotEmpty).join(' ');
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           RecordTile(
             title: a.name,
-            tags: [a.kind.label, if (a.archived) 'Archived'],
+            tags: [
+              a.kind.label,
+              if (a.archived) 'Archived',
+              if (a.salaryMemberId != null)
+                'Pay: ${data.member(a.salaryMemberId)?.name ?? ''}',
+            ],
             subtitle: [
-              if (owner != null) 'Owner: ${owner.name}',
-              if (beneficiary != null) 'For: ${beneficiary.name}',
+              if (described.isNotEmpty) described,
+              if (owners.isNotEmpty)
+                '${owners.length == 1 ? 'Owner' : 'Owners'}: ${owners.map((m) => m.name).join(', ')}',
+              if (children.isNotEmpty)
+                'For: ${children.map((m) => m.name).join(', ')}',
+              if (a.familyPlan) 'Family plan',
+              if (secured != null) 'Secured on ${secured.name}',
+              if (a.maturityDate != null)
+                'Matures ${niceDate(a.maturityDate!)}',
               if (a.allocation.isNotEmpty) a.allocation,
+              if (a.notes.isNotEmpty) a.notes,
             ].join(' · '),
             amount: '${a.kind.isLiability ? 'Owed ' : ''}${exactMoney(balance)}',
             onEdit: () => editAccount(context, account: a),
@@ -144,9 +194,92 @@ class AccountCard extends StatelessWidget {
             ),
           ),
           if (a.kind.isInvestment && !a.archived) ..._investment(context),
+          if (physical && !a.archived) ..._asset(context),
         ],
       ),
     );
+  }
+
+  List<Widget> _asset(BuildContext context) {
+    final store = AppScope.store(context);
+    final data = store.data;
+    final a = account;
+    final home = a.kind == AccountKind.property;
+    final holding = data.assetSummary(a, store.today);
+    final unlinked = home ? data.unlinkedMortgages : const <Account>[];
+    return [
+      const Divider(),
+      Fact(home ? 'Market value' : 'Value today', money(holding.valueCents)),
+      for (final d in holding.debts) ...[
+        Fact('Owed: ${d.name}', money(data.balanceOf(d))),
+        ..._terms(context, d),
+      ],
+      if (holding.debts.isNotEmpty)
+        Fact('Payments a month', exactMoney(holding.monthlyPaymentCents)),
+      Fact(home ? 'Home equity' : 'Vehicle equity',
+          money(holding.equityCents),
+          strong: true),
+      if (holding.debts.isNotEmpty && holding.valueCents > 0)
+        Fact('Borrowed against its value',
+            '${(holding.owedCents * 100 / holding.valueCents).round()}%'),
+      if (holding.expenses.isNotEmpty) ...[
+        const SizedBox(height: 6),
+        for (final o in holding.expenses)
+          Fact(o.name, '${exactMoney(o.annualCents ~/ 12)} a month'),
+        Fact('Running costs a month',
+            exactMoney(holding.monthlyExpenseCents),
+            strong: true),
+      ],
+      Wrap(spacing: 8, children: [
+        if (holding.debts.isEmpty)
+          TextButton(
+            onPressed: () => editAccount(context,
+                kind: home ? AccountKind.mortgage : AccountKind.loan,
+                securedById: a.id),
+            child: Text(home ? 'Add mortgage' : 'Add loan'),
+          ),
+        for (final m in unlinked)
+          TextButton(
+            onPressed: () => trySave(
+                context,
+                () => store.save(
+                    'accounts', {'id': m.id, 'secured_by_id': a.id})),
+            child: Text('Link ${m.name} to this home'),
+          ),
+        TextButton(
+          onPressed: () => editRecurring(context,
+              category: home ? 'Property tax' : 'Insurance',
+              name: '',
+              assetId: a.id),
+          child: const Text('Add running cost'),
+        ),
+      ]),
+    ];
+  }
+
+  /// Rate, renewal and payment details of one loan on a home or vehicle.
+  List<Widget> _terms(BuildContext context, Account debt) {
+    final data = AppScope.store(context).data;
+    final profile =
+        data.mortgages.where((m) => m.accountId == debt.id).firstOrNull;
+    final rate = profile?.rateBps ?? debt.rateBps;
+    return [
+      if (rate != null) Fact('Interest rate', '${rate / 100}%'),
+      if (profile?.renewalDate != null)
+        Fact('Renewal date', niceDate(profile!.renewalDate!)),
+      if (debt.maturityDate != null)
+        Fact('Paid off by', niceDate(debt.maturityDate!)),
+      if (debt.kind == AccountKind.mortgage)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () => editMortgage(context, debt),
+            child: Text(profile == null
+                ? 'Add rate, payment and renewal'
+                : 'Mortgage details'),
+          ),
+        ),
+    ];
   }
 
   List<Widget> _investment(BuildContext context) {
@@ -224,6 +357,7 @@ class AccountCard extends StatelessWidget {
       ...facts,
       const SizedBox(height: 6),
       for (final n in notes) Text(n, style: context.text.bodySmall),
+      ContributionTracker(account: a),
     ];
   }
 }

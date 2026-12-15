@@ -13,6 +13,40 @@ def android():
             'android:label="budget_plan"', 'android:label="Financial Planner"')
     shutil.copytree('platform/android/res', 'android/app/src/main/res',
                     dirs_exist_ok=True)
+    # The secure storage plugin needs Android 6 or later.
+    replace('android/app/build.gradle.kts', 'minSdk = flutter.minSdkVersion',
+            'minSdk = maxOf(23, flutter.minSdkVersion)')
+    # Lets the app hide itself from screenshots and the recent-apps view
+    # while the passcode is on.
+    activity = 'android/app/src/main/kotlin/ca/fadyf/budget_plan/MainActivity.kt'
+    open(activity, 'w', encoding='utf-8').write("""package ca.fadyf.budget_plan
+
+import android.view.WindowManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "ca.fadyf.budget_plan/privacy").setMethodCallHandler { call, result ->
+            if (call.method == "setSecure") {
+                val hide = call.arguments as? Boolean ?: false
+                if (hide) {
+                    window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+}
+""")
     keystore = os.environ.get('ANDROID_KEYSTORE_BASE64', '').strip()
     if not keystore:
         print('::warning::No signing key secret. This APK is signed with a '
