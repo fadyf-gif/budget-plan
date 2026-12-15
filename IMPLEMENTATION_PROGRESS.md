@@ -48,8 +48,8 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 3 | v5 | Income types and dates, life events | Done |
 | 4 | v6 | Several supporters per dependant, rules enforced by triggers | Done |
 | 5 | v7 | Annual RRSP/TFSA review and prompts | Done |
-| 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Tests passed, builds running |
-| 7 | | Compact comparison when creating a short-term goal | |
+| 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Done |
+| 7 | | Compact comparison when creating a short-term goal | Done |
 | 8 | v9 | Contribution confirmations as transfers, reversal | |
 | 9 | v9 | Salary deposit account per earner | |
 | 10 | | PIN lock with secure storage | |
@@ -119,7 +119,7 @@ Changed: `lib/data/{database,models,store}.dart` (schema 7),
 
 ## Stage 6 results
 
-Schema 8. Analyze and tests passed; record the Android and Windows builds here.
+Schema 8. Run 49450019029: analyze clean, 96 tests + 13 screen renders, Android and Windows builds passed.
 
 Changed: `lib/data/{database,models,store}.dart`,
 `lib/engine/{resp_funding (new),household,planning}.dart`,
@@ -130,17 +130,40 @@ Changed: `lib/data/{database,models,store}.dart`,
 Decisions to report: only "has a SIN" is stored, not the number; a family
 plan shares contributions equally between its children.
 
+## Stage 7 results
+
+Run 49450722061 passed. `lib/engine/alternatives.dart`, `lib/ui/alternatives_dialog.dart`,
+`test/goal_alternatives_test.dart`. Popup after creating a short-term goal; also under
+"Other uses of this amount". Missing data is explained, nothing assumed.
+
+## Stage 8 results
+
+Schema 9 (`contributions` table, plan_start columns). Run 49491966429: analyze clean,
+109 tests + 13 screen renders, Android APK and emulator test, Windows build passed.
+
+Changed: `lib/data/{database,models,store}.dart`,
+`lib/engine/{contribution_plan (new),household}.dart`,
+`lib/ui/{contribution_tracker (new),editors}.dart`,
+`lib/screens/{goals,wealth}.dart`, `test/contributions_test.dart` (new).
+
+Behaviour: a confirmation adds a transfer (not spending, net worth unchanged), adds to goal
+savings, and records TFSA/RRSP/RESP year figures once. An existing transfer in the interval can
+be used instead of a new one. Undo adds an opposite transfer and keeps both on record; the
+interval can then be confirmed again. Transactions behind confirmations cannot be edited or
+deleted; goals with contribution history are archived, not deleted. Future intervals are not
+listed. Custom schedules and payroll-deducted accounts are not tracked.
+
 ## Sessions
 
 ### 2026-12-13
 - Stage 0 done.
 
 ### 2026-12-14
-- Stages 1 to 6 done.
+- Stages 1 to 8 done.
 
 ## Next action
 
-Stage 7: the comparison shown when a short-term goal is created.
+Stage 9: chequing account salary designation (schema 9 is current; add to it only if needed, else schema 10).
 
 ## Carried forward
 - Stage 10: offer to keep a child's SIN in the platform's secure storage
