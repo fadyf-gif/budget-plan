@@ -219,9 +219,7 @@ void main() {
         find.text('Contribution completed').first, 200,
         scrollable: find.byType(Scrollable).first);
     await tapOn(tester, find.byType(CheckboxListTile).first);
-    expect(find.byType(AlertDialog), findsOneWidget,
-        reason:
-            'tiles: ${tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).map((t) => '${t.onChanged != null}/${t.value}/${(t.subtitle as Text).data}').toList()}');
+    expect(find.byType(AlertDialog), findsOneWidget);
     await tapOn(tester, find.widgetWithText(FilledButton, 'Confirm'));
     expect(x.s.data.contributions.single.done, isTrue);
     expect(x.s.data.allGoals.first.savedCents, 20000);

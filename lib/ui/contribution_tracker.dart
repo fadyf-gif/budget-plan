@@ -44,7 +44,11 @@ class ContributionTracker extends StatelessWidget {
       }
       return const SizedBox.shrink();
     }
-    final shown = plan.intervals.reversed.take(12).toList();
+    // Intervals that have not started cannot be confirmed yet.
+    final shown = plan.intervals.reversed
+        .where((i) => i.status != IntervalStatus.upcoming)
+        .take(12)
+        .toList();
     final name = goal != null ? goal!.name : account!.name;
 
     String label(PlanInterval i) =>
@@ -90,9 +94,7 @@ class ContributionTracker extends StatelessWidget {
             title: const Text('Contribution completed'),
             subtitle: Text('${label(i)}\n${note(i)}'),
             isThreeLine: true,
-            onChanged: i.status == IntervalStatus.upcoming
-                ? null
-                : (_) async {
+            onChanged: (_) async {
                     if (i.contribution != null) {
                       final ok = await confirm(context,
                           title: 'Undo this contribution?',
