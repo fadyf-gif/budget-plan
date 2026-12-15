@@ -72,7 +72,7 @@ void main() {
     expect(find.text(surplus()), findsWidgets);
 
     await goTo(tester, 'Spending');
-    await tapOn(tester, find.widgetWithText(FilledButton, 'Add'));
+    await tapOn(tester, find.widgetWithText(FilledButton, 'Payment'));
     await fill(tester, 'name', 'Gym');
     await fill(tester, 'amount_cents', '45.50');
     await tapOn(tester, find.text('Save'));

@@ -117,7 +117,8 @@ void main() {
     final due = r.s.data.occurrences.map((o) => o.due).toSet();
     expect(due.length, 27);
     final groups = groupDue(r.s.data, r.s.today);
-    expect(groups.overdueExpenses.length, 27);
+    expect(groups.overdueExpenses.length, 26);
+    expect(groups.dueToday.length, 1);
     expect(bal(r, r.bank), 1000000);
     await r.s.close();
   });
