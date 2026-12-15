@@ -219,7 +219,9 @@ void main() {
         find.text('Contribution completed').first, 200,
         scrollable: find.byType(Scrollable).first);
     await tapOn(tester, find.byType(CheckboxListTile).first);
-    await tapOn(tester, find.text('Confirm'));
+    expect(find.byType(AlertDialog), findsOneWidget,
+        reason: 'snack bars: ${find.byType(SnackBar).evaluate().length}');
+    await tapOn(tester, find.widgetWithText(FilledButton, 'Confirm'));
     expect(x.s.data.contributions.single.done, isTrue);
     expect(x.s.data.allGoals.first.savedCents, 20000);
     await tapOn(tester, find.byType(CheckboxListTile).first);
