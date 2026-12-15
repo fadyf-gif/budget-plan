@@ -209,6 +209,10 @@ void main() {
   testWidgets('tick an interval, then undo it', (tester) async {
     useSize(tester, const Size(1280, 1000));
     final x = await setup();
+    await seed(x.s);
+    for (final g in [...x.s.data.allGoals]) {
+      if (g.id != x.goal) await x.s.delete('goals', g.id);
+    }
     await pumpApp(tester, x.s);
     await goTo(tester, 'Goals');
     await tester.scrollUntilVisible(
