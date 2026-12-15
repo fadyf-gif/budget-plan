@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 10;
+const schemaVersion = 11;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
-  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'settings', 'audit_log',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'occurrences', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -472,6 +472,46 @@ const _version10 = [
   BEGIN SELECT RAISE(ABORT, 'That income belongs to someone else.'); END''',
 ];
 
+/// Version 11 adds recurring income, confirmation of each occurrence, and
+/// reversal of transactions without deleting them.
+const _version11 = [
+  "ALTER TABLE recurring ADD COLUMN direction TEXT NOT NULL DEFAULT 'expense' CHECK(direction IN ('income','expense'))",
+  'ALTER TABLE recurring ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0',
+  // Occurrences are only asked about from this date, so existing bills stay
+  // plain estimates until the household chooses to confirm them.
+  'ALTER TABLE recurring ADD COLUMN track_from TEXT',
+  'ALTER TABLE recurring ADD COLUMN generated_through TEXT',
+  'ALTER TABLE entries ADD COLUMN voided INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE entries ADD COLUMN voided_on TEXT',
+  'ALTER TABLE entries ADD COLUMN occurrence_id INTEGER',
+  '''
+  CREATE TABLE occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recurring_id INTEGER NOT NULL REFERENCES recurring(id) ON DELETE CASCADE,
+    due_on TEXT NOT NULL,
+    expected_cents INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','confirmed','skipped')),
+    remind_on TEXT,
+    entry_id INTEGER REFERENCES entries(id) ON DELETE SET NULL,
+    UNIQUE(recurring_id, due_on)
+  )''',
+  'CREATE INDEX idx_occurrence_status ON occurrences(status, due_on)',
+  '''
+  CREATE TRIGGER keep_occurrence_entry BEFORE DELETE ON entries
+  WHEN OLD.occurrence_id IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'This transaction came from a schedule. Reverse it instead, which keeps the history.'); END''',
+  '''
+  CREATE TRIGGER keep_schedule_history BEFORE DELETE ON recurring
+  WHEN EXISTS (SELECT 1 FROM occurrences WHERE recurring_id = OLD.id AND status <> 'pending')
+  BEGIN SELECT RAISE(ABORT, 'This schedule has confirmed or skipped occurrences. Archive it instead.'); END''',
+];
+
+Future<void> upgradeToVersion11(DatabaseExecutor db) async {
+  for (final statement in _version11) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion10(DatabaseExecutor db) async {
   for (final statement in _version10) {
     await db.execute(statement);
@@ -563,9 +603,14 @@ Future<void> createSchemaVersion9(DatabaseExecutor db) async {
   await upgradeToVersion9(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion10(DatabaseExecutor db) async {
   await createSchemaVersion9(db);
   await upgradeToVersion10(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion10(db);
+  await upgradeToVersion11(db);
 }
 
 const _v1Kinds = {

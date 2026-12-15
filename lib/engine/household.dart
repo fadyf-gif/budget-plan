@@ -193,6 +193,9 @@ class HouseholdData {
     required List<Budget> budgets,
     required this.entries,
     this.contributions = const [],
+    this.recurringIncome = const [],
+    this.occurrences = const [],
+    this.voidedEntries = const [],
     required List<Goal> goals,
     this.accountOwners = const [],
     this.mortgages = const [],
@@ -229,6 +232,14 @@ class HouseholdData {
   final List<AccountOwner> accountOwners;
   final List<Recurring> recurring;
   final List<Entry> entries;
+
+  /// Schedules for money coming in. Planning still uses [incomes]; these are
+  /// for confirming what actually arrived.
+  final List<Recurring> recurringIncome;
+  final List<Occurrence> occurrences;
+
+  /// Reversed transactions, kept for the record and left out of every total.
+  final List<Entry> voidedEntries;
   final List<Mortgage> mortgages;
   final List<TaxPosition> positions;
   final List<TfsaMove> tfsaMoves;
@@ -313,6 +324,9 @@ class HouseholdData {
         entries: entries,
         goals: allGoals,
         contributions: contributions,
+        recurringIncome: recurringIncome,
+        occurrences: occurrences,
+        voidedEntries: voidedEntries,
         mortgages: mortgages,
         positions: positions,
         tfsaMoves: tfsaMoves,

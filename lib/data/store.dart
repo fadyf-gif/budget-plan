@@ -46,6 +46,7 @@ class Store extends ChangeNotifier {
             if (from < 8) await upgradeToVersion8(db);
             if (from < 9) await upgradeToVersion9(db);
             if (from < 10) await upgradeToVersion10(db);
+            if (from < 11) await upgradeToVersion11(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -85,10 +86,25 @@ class Store extends ChangeNotifier {
       accounts: (await all('accounts')).map(Account.new).toList(),
       accountOwners:
           (await all('account_owners')).map(AccountOwner.new).toList(),
-      recurring: (await all('recurring')).map(Recurring.new).toList(),
+      recurring: [
+        for (final r in (await all('recurring')).map(Recurring.new))
+          if (!r.isIncome) r
+      ],
+      recurringIncome: [
+        for (final r in (await all('recurring')).map(Recurring.new))
+          if (r.isIncome) r
+      ],
+      occurrences: (await all('occurrences', 'due_on, id'))
+          .map(Occurrence.new)
+          .toList(),
+      voidedEntries: (await all('entries', 'occurred_on DESC, id DESC'))
+          .map(Entry.new)
+          .where((e) => e.voided)
+          .toList(),
       budgets: (await all('budgets')).map(Budget.new).toList(),
       entries: (await all('entries', 'occurred_on DESC, id DESC'))
           .map(Entry.new)
+          .where((e) => !e.voided)
           .toList(),
       goals: (await all('goals')).map(Goal.new).toList(),
       mortgages: (await all('mortgages')).map(Mortgage.new).toList(),
@@ -452,6 +468,195 @@ class Store extends ChangeNotifier {
     await reload();
   }
 
+  // ---- Recurring schedules -------------------------------------------------
+
+  /// Adds an occurrence for every due date since each confirmed schedule was
+  /// last checked, so nothing missed is lost. Safe to run any number of times:
+  /// a date is only ever added once. No money moves here.
+  Future<int> generateDue() async {
+    final day = today;
+    var added = 0;
+    await _db.transaction((tx) async {
+      for (final r in [...data.recurring, ...data.recurringIncome]) {
+        final first = r.trackFrom;
+        if (first == null || r.archived || r.cancelled || r.paused) continue;
+        final last = r.generatedThrough;
+        final from = last == null || last.isBefore(first)
+            ? first
+            : last.add(const Duration(days: 1));
+        if (from.isAfter(day)) continue;
+        for (final due in r.datesBetween(from, day)) {
+          final id = await tx.insert(
+              'occurrences',
+              {
+                'recurring_id': r.id,
+                'due_on': isoDate(due),
+                'expected_cents': r.amountCents,
+              },
+              conflictAlgorithm: ConflictAlgorithm.ignore);
+          if (id > 0) added++;
+        }
+        await tx.update('recurring', {'generated_through': isoDate(day)},
+            where: 'id = ?', whereArgs: [r.id]);
+      }
+    });
+    if (added > 0 || data.recurring.any((r) => r.generatedThrough != today)) {
+      await reload();
+    }
+    return added;
+  }
+
+  /// Pauses or resumes a schedule. Days spent paused are not asked about
+  /// afterwards.
+  Future<void> setSchedulePaused(int id, bool paused) async {
+    await _db.transaction((tx) async {
+      await _write(tx, 'recurring', {
+        'id': id,
+        'paused': paused ? 1 : 0,
+        if (!paused) 'generated_through': isoDate(today),
+      });
+    });
+    await reload();
+  }
+
+  /// Cancels all future occurrences. What was confirmed stays as it was.
+  Future<void> setScheduleCancelled(int id, bool cancelled) async {
+    await _db.transaction((tx) async {
+      await _write(tx, 'recurring', {
+        'id': id,
+        'cancelled': cancelled ? 1 : 0,
+        if (!cancelled) 'generated_through': isoDate(today),
+      });
+      if (cancelled) {
+        await tx.delete('occurrences',
+            where: "recurring_id = ? AND status = 'pending'", whereArgs: [id]);
+      }
+    });
+    await reload();
+  }
+
+  /// Occurrences waiting for an answer. Postponed ones return on their day.
+  List<Occurrence> pendingOccurrences({bool includePostponed = false}) => [
+        for (final o in data.occurrences)
+          if (o.pending &&
+              (includePostponed ||
+                  o.remindOn == null ||
+                  !o.remindOn!.isAfter(today)) &&
+              _schedule(o.recurringId) != null)
+            o
+      ];
+
+  Recurring? _schedule(int id) => [...data.recurring, ...data.recurringIncome]
+      .where((r) => r.id == id)
+      .firstOrNull;
+
+  Recurring? scheduleOf(Occurrence o) => _schedule(o.recurringId);
+
+  /// Records what really happened. This is the only place a schedule changes
+  /// an account: the actual amount, on the actual date, in the chosen account.
+  Future<void> confirmOccurrence(
+    int id, {
+    required int actualCents,
+    required DateTime on,
+    required int accountId,
+    String? description,
+    String? category,
+  }) async {
+    if (actualCents <= 0) throw StateError('Enter an amount above zero.');
+    final account = data.account(accountId);
+    if (account == null) throw StateError('Choose an account.');
+    await _db.transaction((tx) async {
+      final row = await _find(tx, 'occurrences', id);
+      if (row == null || row['status'] != 'pending') {
+        throw StateError('This one has already been dealt with.');
+      }
+      final r = _schedule(row['recurring_id']! as int);
+      if (r == null) throw StateError('The schedule no longer exists.');
+      final debt = r.debtAccountId != null && !r.isIncome
+          ? data.account(r.debtAccountId)
+          : null;
+      // A payment towards one of the household's own debts moves money
+      // between accounts. It is not spending.
+      final transfer = debt != null && debt.id != accountId;
+      final entry = await _write(tx, 'entries', {
+        'account_id': accountId,
+        if (transfer) 'destination_account_id': debt.id,
+        'entry_type':
+            transfer ? 'transfer' : (r.isIncome ? 'income' : 'expense'),
+        'amount_cents': actualCents,
+        'description': description ?? r.name,
+        'category': transfer ? 'Transfer' : (category ?? r.category),
+        'occurred_on': isoDate(on),
+        'occurrence_id': id,
+      });
+      await tx.update(
+          'occurrences', {'status': 'confirmed', 'entry_id': entry, 'remind_on': null},
+          where: 'id = ?', whereArgs: [id]);
+    });
+    await reload();
+  }
+
+  Future<void> skipOccurrence(int id) async {
+    await _db.transaction((tx) async {
+      final changed = await tx.update(
+          'occurrences', {'status': 'skipped', 'remind_on': null},
+          where: "id = ? AND status = 'pending'", whereArgs: [id]);
+      if (changed == 0) throw StateError('This one has already been dealt with.');
+    });
+    await reload();
+  }
+
+  Future<void> postponeOccurrence(int id, DateTime until) async {
+    await _db.transaction((tx) async {
+      await tx.update('occurrences', {'remind_on': isoDate(until)},
+          where: "id = ? AND status = 'pending'", whereArgs: [id]);
+    });
+    await reload();
+  }
+
+  /// Puts a confirmed or skipped occurrence back to waiting. A confirmed
+  /// one's transaction is kept in the record but no longer counts anywhere.
+  Future<void> reopenOccurrence(int id) async {
+    await _db.transaction((tx) async {
+      final row = await _find(tx, 'occurrences', id);
+      if (row == null || row['status'] == 'pending') {
+        throw StateError('That is already waiting for an answer.');
+      }
+      final entry = row['entry_id'] as int?;
+      if (entry != null) {
+        await tx.update('entries',
+            {'voided': 1, 'voided_on': isoDate(today)},
+            where: 'id = ?', whereArgs: [entry]);
+      }
+      await tx.update('occurrences',
+          {'status': 'pending', 'entry_id': null, 'remind_on': null},
+          where: 'id = ?', whereArgs: [id]);
+    });
+    await reload();
+  }
+
+  /// Reverses any transaction without deleting it. Balances and totals go
+  /// back as if it had never been recorded, and the record stays.
+  Future<void> reverseEntry(int id) async {
+    final entry = data.entries.where((e) => e.id == id).firstOrNull;
+    if (entry == null) throw StateError('That transaction is already reversed.');
+    if (data.contributions.any((c) =>
+        c.entryId == id || c.reversalEntryId == id)) {
+      throw StateError(
+          'This transaction belongs to a confirmed contribution. Undo it under Goals instead.');
+    }
+    final occurrence = entry.occurrenceId;
+    if (occurrence != null) {
+      await reopenOccurrence(occurrence);
+      return;
+    }
+    await _db.transaction((tx) async {
+      await tx.update('entries', {'voided': 1, 'voided_on': isoDate(today)},
+          where: 'id = ?', whereArgs: [id]);
+    });
+    await reload();
+  }
+
   /// Why these member values would list one person twice, or null.
   String? duplicateMember(DbRow values) {
     final id = values['id'] as int?;
@@ -537,6 +742,14 @@ class Store extends ChangeNotifier {
             c.reversalEntryId == id ||
             (c.entryId == id && (c.createdEntry || c.done)))) {
       return 'This transaction belongs to a confirmed contribution. Undo it under Goals instead.';
+    }
+    if (table == 'entries' &&
+        data.entries.any((e) => e.id == id && e.occurrenceId != null)) {
+      return 'This transaction came from a schedule. Reverse it instead, which keeps the history.';
+    }
+    if (table == 'recurring' &&
+        data.occurrences.any((o) => o.recurringId == id && !o.pending)) {
+      return 'It has confirmed or skipped occurrences. Archiving stops it and keeps that history.';
     }
     if (table == 'goals' && data.contributions.any((c) => c.goalId == id)) {
       return 'It has contribution history. Archiving hides it and keeps that history.';
@@ -743,6 +956,7 @@ class Store extends ChangeNotifier {
       'rrsp_moves': 7,
       'resp_beneficiaries': 8,
       'contributions': 9,
+      'occurrences': 11,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {

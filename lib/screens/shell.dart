@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../engine/occurrences.dart';
+import '../ui/due_review.dart';
 import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
 import 'advisor/advisor_page.dart';
@@ -51,8 +53,77 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> {
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
   Section _section = Section.overview;
+  bool _asking = false;
+  String _asked = '';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkDue());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkDue();
+  }
+
+  /// On launch and on return to the app: add any occurrences that have
+  /// come due, then offer the review. Asked once for each set of items.
+  Future<void> _checkDue() async {
+    if (!mounted || _asking) return;
+    final store = AppScope.store(context);
+    _asking = true;
+    try {
+      await store.generateDue();
+      if (!mounted) return;
+      final groups = groupDue(store.data, store.today);
+      final key = [
+        for (final o in [
+          ...groups.overdueIncome,
+          ...groups.overdueExpenses,
+          ...groups.dueToday,
+        ])
+          o.id
+      ].join(',');
+      if (groups.count == 0 || key == _asked) return;
+      _asked = key;
+      final navigator = Navigator.of(context, rootNavigator: true);
+      final review = await showDialog<bool>(
+        context: context,
+        useRootNavigator: true,
+        builder: (context) => AlertDialog(
+          title: const Text('Scheduled items are due'),
+          content: Text(
+              '${groups.count} ${groups.count == 1 ? 'item needs' : 'items need'} your confirmation. Nothing changes in your accounts until you confirm it.'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Remind me later')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Review now')),
+          ],
+        ),
+      );
+      if (review == true && mounted) {
+        await navigator.push(
+            MaterialPageRoute<void>(builder: (_) => const DueReviewPage()));
+      }
+    } catch (_) {
+      // Checking must never stop the app from opening.
+    } finally {
+      _asking = false;
+    }
+  }
 
   void _go(Section section) => setState(() => _section = section);
 

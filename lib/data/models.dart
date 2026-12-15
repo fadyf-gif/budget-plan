@@ -24,6 +24,12 @@ const variableCategories = [
 
 const incomeCategories = ['Pay', 'Benefits', 'Interest', 'Other income'];
 
+/// What a recurring income schedule can be.
+const recurringIncomeTypes = [
+  'Salary', 'Rental income', 'Canada Child Benefit', 'Employment Insurance',
+  'Maternity or parental benefits', 'Pension', 'Other income',
+];
+
 enum MemberRole {
   earner('Income earner'),
   dependant('Financial dependant'),
@@ -321,6 +327,13 @@ class Recurring {
   bool get variable => _bool(row['variable']);
   bool get paused => _bool(row['paused']);
   bool get archived => _bool(row['archived']);
+  bool get cancelled => _bool(row['cancelled']);
+  bool get isIncome => _str(row['direction']) == 'income';
+
+  /// The first day confirmations are asked for; null when not confirmed.
+  DateTime? get trackFrom => parseDate(row['track_from'] as String?);
+  DateTime? get generatedThrough =>
+      parseDate(row['generated_through'] as String?);
 
   /// The debt this payment pays down.
   int? get debtAccountId => _int(row['debt_account_id']);
@@ -337,12 +350,13 @@ class Recurring {
   bool activeOn(DateTime day) =>
       !paused &&
       !archived &&
+      !cancelled &&
       (startDate == null || !startDate!.isAfter(day)) &&
       (endDate == null || !endDate!.isBefore(day));
 
   List<DateTime> datesBetween(DateTime from, DateTime to) {
     final anchor = paymentDate ?? startDate;
-    if (anchor == null || paused || archived) return const [];
+    if (anchor == null || paused || archived || cancelled) return const [];
     return occurrences(
       anchor: anchor,
       frequency: frequency,
@@ -383,6 +397,27 @@ class Entry {
   String get category => _str(row['category']);
   DateTime get date =>
       parseDate(row['occurred_on'] as String?) ?? DateTime.utc(2000);
+  bool get voided => _bool(row['voided']);
+  DateTime? get voidedOn => parseDate(row['voided_on'] as String?);
+
+  /// The scheduled occurrence this transaction confirmed, if any.
+  int? get occurrenceId => _int(row['occurrence_id']);
+}
+
+/// One due date of a recurring schedule, waiting for the household to say
+/// what really happened.
+class Occurrence {
+  Occurrence(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get recurringId => row['recurring_id']! as int;
+  DateTime get due =>
+      parseDate(row['due_on'] as String?) ?? DateTime.utc(2000);
+  int get expectedCents => _int(row['expected_cents']) ?? 0;
+  String get status => _str(row['status'], 'pending');
+  bool get pending => status == 'pending';
+  DateTime? get remindOn => parseDate(row['remind_on'] as String?);
+  int? get entryId => _int(row['entry_id']);
 }
 
 /// Money actually set aside for one interval of a goal or investment plan.

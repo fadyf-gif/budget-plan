@@ -59,12 +59,13 @@ Future<int?> _edit(
   DbRow Function(DbRow values)? prepare,
   String? Function(DbRow values)? validate,
   String? intro,
+  DbRow extra = const {},
 }) async {
   final store = AppScope.store(context);
   final values = await showRecordForm(context,
       title: title,
       fields: fields,
-      initial: existing ?? defaults,
+      initial: {...(existing ?? defaults), ...extra},
       validate: validate,
       intro: intro);
   if (values == null) return null;
@@ -891,7 +892,11 @@ Future<void> deleteAccount(BuildContext context, Account account) {
 }
 
 Future<int?> editRecurring(BuildContext context,
-    {Recurring? payment, String? category, String? name, int? assetId}) {
+    {Recurring? payment,
+    String? category,
+    String? name,
+    int? assetId,
+    bool income = false}) {
   final store = AppScope.store(context);
   final accounts = [
     for (final a in store.data.openAccounts) (a.id as Object, a.name),
@@ -911,10 +916,27 @@ Future<int?> editRecurring(BuildContext context,
   return _edit(
     context,
     table: 'recurring',
-    title: payment == null ? 'Add a recurring payment' : 'Edit ${payment.name}',
+    title: payment == null
+        ? (income ? 'Add recurring income' : 'Add a recurring payment')
+        : 'Edit ${payment.name}',
     existing: payment?.row,
+    extra: {'confirm_each': payment == null ? 1 : (payment.trackFrom != null ? 1 : 0)},
+    prepare: (v) {
+      final start = v['start_date'] as String?;
+      final pay = v['payment_date'] as String?;
+      final today = isoDate(store.today);
+      final next = start ?? (pay != null && pay.compareTo(today) >= 0 ? pay : today);
+      final out = Map<String, Object?>.of(v)..remove('confirm_each');
+      if (v['confirm_each'] == 1) {
+        out['track_from'] = payment?.row['track_from'] ?? next;
+      } else {
+        out['track_from'] = null;
+      }
+      if (payment == null) out['direction'] = income ? 'income' : 'expense';
+      return out;
+    },
     defaults: {
-      'category': category ?? recurringCategories.first,
+      'category': category ?? (income ? recurringIncomeTypes.first : recurringCategories.first),
       'name': name ?? category,
       'asset_id': assetId,
       'frequency': 'monthly',
@@ -934,7 +956,9 @@ Future<int?> editRecurring(BuildContext context,
       Field('category', 'Category', FieldType.choice,
           required: true,
           options: [
-            for (final c in [...recurringCategories, ...variableCategories])
+            for (final c in income
+                ? [...recurringIncomeTypes, ...?(payment == null ? null : [payment.category])]
+                : [...recurringCategories, ...variableCategories])
               (c, c),
           ]),
       const Field('amount_cents', 'Amount each time', FieldType.money,
@@ -959,7 +983,8 @@ Future<int?> editRecurring(BuildContext context,
       const Field('end_date', 'End date (optional)', FieldType.date,
           why: 'For loans and contracts that finish.'),
       if (accounts.isNotEmpty)
-        Field('account_id', 'Paid from', FieldType.choice, options: accounts),
+        Field('account_id', income ? 'Paid into' : 'Paid from', FieldType.choice,
+            options: accounts),
       if (debts.isNotEmpty)
         Field('debt_account_id', 'Which debt it pays', FieldType.choice,
             options: debts,
@@ -978,6 +1003,11 @@ Future<int?> editRecurring(BuildContext context,
           FieldType.toggle,
           empty: 0),
       const Field('notes', 'Notes (optional)', FieldType.text),
+      Field('confirm_each', 'Ask me to confirm each time', FieldType.toggle,
+          empty: 0,
+          why: income
+              ? 'When it is due you confirm what really arrived, and only then is the account credited.'
+              : 'When it is due you confirm what you really paid, and only then is the account charged.'),
     ],
   );
 }
