@@ -45,6 +45,10 @@ class Member {
   String get name => _str(row['name']);
   MemberRole get role => MemberRole.parse(_str(row['role']));
   DateTime? get birthDate => parseDate(row['birth_date'] as String?);
+
+  /// Whether the child has a Social Insurance Number, which an RESP grant
+  /// needs. The number itself is not stored.
+  bool get hasSin => _bool(row['has_sin']);
   int? get birthYear => birthDate?.year ?? _int(row['birth_year']);
 
   /// Monthly CPP at 65 in today's dollars, from My Service Canada Account.
@@ -270,6 +274,14 @@ class Account {
   int? get rateBps => _int(row['rate_bps']);
   int? get minPaymentCents => _int(row['min_payment_cents']);
 
+  /// An RESP for several children.
+  bool get familyPlan => _str(row['resp_plan']) == 'family';
+  int? get fundingAccountId => _int(row['funding_account_id']);
+
+  /// The household's own figure for the yearly RESP grant, replacing the
+  /// estimate.
+  int? get expectedGrantCents => _int(row['expected_grant_cents']);
+
   /// The property or vehicle this debt is secured against.
   int? get securedById => _int(row['secured_by_id']);
   DateTime? get maturityDate => parseDate(row['maturity_date'] as String?);
@@ -490,6 +502,9 @@ class RespYear {
   int? get basicCents => _int(row['basic_cents']);
   int get additionalCents => _int(row['additional_cents']) ?? 0;
   int get clbCents => _int(row['clb_cents']) ?? 0;
+
+  /// Taken out of the plan for the child that year.
+  int get withdrawalCents => _int(row['withdrawal_cents']) ?? 0;
 }
 
 enum PolicyKind {
@@ -536,6 +551,15 @@ class Policy {
   int get annualPremiumCents => annualCents(premiumCents, frequency);
   bool expiredOn(DateTime day) =>
       expiryDate != null && expiryDate!.isBefore(day);
+}
+
+/// One child of a family RESP.
+class RespBeneficiary {
+  RespBeneficiary(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+  int get accountId => row['account_id']! as int;
+  int get memberId => row['member_id']! as int;
 }
 
 /// One person responsible for one dependant.

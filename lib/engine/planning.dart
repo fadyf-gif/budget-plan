@@ -251,8 +251,9 @@ class Planning {
         missing.add('Birth date of ${m.name}.');
         continue;
       }
-      final accounts = data.openAccounts.where(
-          (a) => a.kind == AccountKind.resp && a.beneficiaryId == m.id);
+      final accounts = data.resps
+          .where((a) => data.beneficiariesOf(a).any((c) => c.id == m.id))
+          .toList();
       int? opened;
       final openedSetting = data.intSetting('resp_opened_${m.id}');
       if (openedSetting != null) opened = openedSetting;
@@ -271,8 +272,9 @@ class Planning {
       result.add(Child(
         m,
         status,
-        accounts.fold(0, (s, a) => s + data.balanceOf(a)),
-        accounts.fold(0, (s, a) => s + a.annualContributionCents),
+        accounts.fold(
+            0, (s, a) => s + data.respShare(a, m.id, data.balanceOf(a))),
+        data.respYearlyFor(m.id),
       ));
     }
     if (kids.isNotEmpty && familyNetIncomeCents == null) {

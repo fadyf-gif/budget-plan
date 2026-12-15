@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 7;
+const schemaVersion = 8;
 
 const tables = [
-  'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners',
+  'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
   'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'settings', 'audit_log',
 ];
@@ -383,6 +383,28 @@ const _version7 = [
   BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
 ];
 
+/// Version 8 adds family RESPs, funding details and education withdrawals.
+const _version8 = [
+  "ALTER TABLE accounts ADD COLUMN resp_plan TEXT NOT NULL DEFAULT 'individual'",
+  'ALTER TABLE accounts ADD COLUMN funding_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN expected_grant_cents INTEGER',
+  'ALTER TABLE members ADD COLUMN has_sin INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE resp_years ADD COLUMN withdrawal_cents INTEGER NOT NULL DEFAULT 0',
+  '''
+  CREATE TABLE resp_beneficiaries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    UNIQUE(account_id, member_id)
+  )''',
+];
+
+Future<void> upgradeToVersion8(DatabaseExecutor db) async {
+  for (final statement in _version8) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion7(DatabaseExecutor db) async {
   for (final statement in _version7) {
     await db.execute(statement);
@@ -441,9 +463,14 @@ Future<void> createSchemaVersion6(DatabaseExecutor db) async {
   await upgradeToVersion6(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion7(DatabaseExecutor db) async {
   await createSchemaVersion6(db);
   await upgradeToVersion7(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion7(db);
+  await upgradeToVersion8(db);
 }
 
 const _v1Kinds = {

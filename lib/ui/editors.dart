@@ -606,6 +606,7 @@ Future<int?> editAccount(BuildContext context,
       ? <String, Object?>{
           'kind': kind.name,
           'owner_id': ownerId,
+          'resp_plan': 'individual',
           'secured_by_id': securedById,
           'as_of': isoDate(store.today),
           'contribution_frequency': 'monthly',
@@ -613,6 +614,10 @@ Future<int?> editAccount(BuildContext context,
       : <String, Object?>{
           ...account.row,
           'balance_now': data.balanceOf(account),
+          'beneficiary_ids': [
+            if (account.familyPlan)
+              for (final m in data.beneficiariesOf(account)) m.id,
+          ],
           'joint_owner_ids': [
             for (final m in data.ownersOf(account))
               if (m.id != account.ownerId) m.id,
@@ -657,10 +662,25 @@ Future<int?> editAccount(BuildContext context,
             empty: const <Object>[],
             why: 'Registered accounts have one owner by law.',
             visible: (v) => !of(v).isRegistered && v['owner_id'] != null),
+      Field('resp_plan', 'Plan type', FieldType.choice,
+          required: true,
+          empty: 'individual',
+          options: const [
+            ('individual', 'Individual plan (one child)'),
+            ('family', 'Family plan (several children)'),
+          ],
+          visible: (v) => of(v) == AccountKind.resp),
       Field('beneficiary_id', 'Beneficiary', FieldType.choice,
           options: people,
           why: 'The child the RESP is for. Grants depend on their age.',
-          visible: (v) => of(v) == AccountKind.resp),
+          visible: (v) =>
+              of(v) == AccountKind.resp && v['resp_plan'] != 'family'),
+      Field('beneficiary_ids', 'Beneficiaries', FieldType.many,
+          options: people,
+          empty: const <Object>[],
+          why: 'Contributions are shared equally between them.',
+          visible: (v) =>
+              of(v) == AccountKind.resp && v['resp_plan'] == 'family'),
       Field('make', 'Make', FieldType.text, visible: vehicle),
       Field('model', 'Model', FieldType.text, visible: vehicle),
       Field('model_year', 'Model year', FieldType.whole,
@@ -696,6 +716,18 @@ Future<int?> editAccount(BuildContext context,
           why:
               'From your CRA account. Leave blank if unknown; room is never assumed.',
           visible: (v) => of(v).isRegistered && of(v) != AccountKind.resp),
+      if (data.openAccounts.any((a) => a.kind.isCashLike))
+        Field('funding_account_id', 'Contributions come from',
+            FieldType.choice,
+            options: [
+              for (final a in data.openAccounts)
+                if (a.kind.isCashLike) (a.id as Object, a.name),
+            ],
+            visible: (v) => of(v) == AccountKind.resp),
+      Field('expected_grant_cents', 'Grant you expect a year (optional)',
+          FieldType.money,
+          why: 'Leave blank to use the estimate.',
+          visible: (v) => of(v) == AccountKind.resp),
       Field('grant_received_cents', 'Education grants received so far',
           FieldType.money,
           why: 'Used to apply the \$7,200 lifetime limit.',
@@ -750,6 +782,8 @@ Future<int?> editAccount(BuildContext context,
 
   final row = Map<String, Object?>.of(values);
   final joint = (row.remove('joint_owner_ids') as List? ?? const []).cast<int>();
+  final children =
+      (row.remove('beneficiary_ids') as List? ?? const []).cast<int>();
   final loanBalance = row.remove('loan_balance_cents') as int?;
   final loanPayment = row.remove('loan_payment_cents') as int?;
   final loanRate = row.remove('loan_rate_bps') as int?;
@@ -768,6 +802,7 @@ Future<int?> editAccount(BuildContext context,
   await trySave(context, () async {
     id = await store.save('accounts', row);
     await store.setJointOwners(id!, joint);
+    await store.setBeneficiaries(id!, children);
     if (of(row) != AccountKind.vehicle || loans.length > 1) return;
     final terms = <String, Object?>{
       'min_payment_cents': loanPayment,

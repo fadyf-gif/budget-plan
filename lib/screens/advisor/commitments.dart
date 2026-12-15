@@ -9,6 +9,7 @@ import '../../engine/mortgage.dart';
 import '../../engine/planning.dart';
 import '../../engine/portfolio.dart';
 import '../../engine/resp.dart';
+import '../../engine/resp_funding.dart';
 import '../../engine/retirement.dart';
 import '../../ui/adviser_editors.dart';
 import '../../ui/charts.dart';
@@ -183,9 +184,56 @@ class EducationView extends StatelessWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [for (final c in p.children) ...[_child(context, c), gap]],
+      children: [
+        ..._funding(context),
+        for (final c in p.children) ...[_child(context, c), gap],
+      ],
     );
   }
+
+  List<Widget> _funding(BuildContext context) => [
+        for (final a in p.data.resps) ...[
+          () {
+            final f = respFunding(p.data, a, p.year);
+            final from = p.data.account(a.fundingAccountId);
+            return Panel(
+              title: '${a.name}: yearly funding',
+              action: TextButton(
+                onPressed: () => editAccount(context, account: a),
+                child: const Text('Edit plan'),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text([
+                    a.familyPlan ? 'Family plan' : 'Individual plan',
+                    if (f.children.isEmpty)
+                      'no beneficiary chosen'
+                    else
+                      'for ${f.children.map((m) => m.name).join(', ')}',
+                    if (from != null) 'from ${from.name}',
+                  ].join(' · ')),
+                  Fact('Your contributions', money(f.personalCents)),
+                  Fact(
+                      f.basicIsOwnFigure
+                          ? 'Basic grant (your figure)'
+                          : 'Basic grant (estimate)',
+                      f.basicCents == null ? 'Unknown' : money(f.basicCents!)),
+                  if (f.additionalCents != null)
+                    Fact('Additional grant (estimate)',
+                        money(f.additionalCents!)),
+                  Fact('Total added a year', money(f.totalCents),
+                      strong: true),
+                  Text(
+                      '${f.note} Grants are paid by the government on your contributions; eligibility is decided when your provider applies.',
+                      style: context.text.bodySmall),
+                ],
+              ),
+            );
+          }(),
+          gap,
+        ],
+      ];
 
   Widget _child(BuildContext context, Child child) {
     final s = child.status;
@@ -207,10 +255,20 @@ class EducationView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(s.eligibilityNote),
+          if (!m.hasSin)
+            const Text(
+                'No Social Insurance Number recorded. The grant needs one.'),
           if (s.clbMayApply == true)
             const Text('The Canada Learning Bond may apply; ask your provider.'),
           const SizedBox(height: 8),
           Fact('Balance', money(child.balanceCents)),
+          Fact(
+              'Withdrawn so far',
+              money(p.data.respYears
+                  .where((r) => r.memberId == m.id)
+                  .fold(0, (sum, r) => sum + r.withdrawalCents))),
+          Fact('Lifetime grant still available',
+              money(s.remainingLifetimeCesgCents)),
           Fact('Contributions recorded', money(s.contributionsCents)),
           Fact('Basic grant', money(s.basicCents)),
           Fact('Additional grant', money(s.additionalCents)),

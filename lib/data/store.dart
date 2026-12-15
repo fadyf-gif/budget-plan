@@ -42,6 +42,7 @@ class Store extends ChangeNotifier {
             if (from < 5) await upgradeToVersion5(db);
             if (from < 6) await upgradeToVersion6(db);
             if (from < 7) await upgradeToVersion7(db);
+            if (from < 8) await upgradeToVersion8(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -64,6 +65,9 @@ class Store extends ChangeNotifier {
     data = HouseholdData(
       asOf: today,
       settings: settings,
+      respBeneficiaries: (await all('resp_beneficiaries'))
+          .map(RespBeneficiary.new)
+          .toList(),
       supporters:
           (await all('dependant_supporters')).map(Supporter.new).toList(),
       lifeEvents: (await all('life_events', 'start_date, id'))
@@ -174,6 +178,28 @@ class Store extends ChangeNotifier {
     return null;
   }
 
+  /// Makes [memberIds] the children of a family RESP.
+  Future<void> setBeneficiaries(int accountId, Iterable<int> memberIds) async {
+    final wanted = memberIds.toSet();
+    await _db.transaction((tx) async {
+      final rows = await tx.query('resp_beneficiaries',
+          where: 'account_id = ?', whereArgs: [accountId]);
+      for (final row in rows) {
+        if (!wanted.remove(row['member_id'])) {
+          await tx.delete('resp_beneficiaries',
+              where: 'id = ?', whereArgs: [row['id']]);
+          await _log(tx, 'resp_beneficiaries', row['id']! as int, 'deleted',
+              row, null);
+        }
+      }
+      for (final member in wanted) {
+        await _write(tx, 'resp_beneficiaries',
+            {'account_id': accountId, 'member_id': member});
+      }
+    });
+    await reload();
+  }
+
   /// Makes [supporterIds] the people responsible for a dependant.
   Future<void> setSupporters(
       int dependantId, Iterable<int> supporterIds) async {
@@ -213,7 +239,9 @@ class Store extends ChangeNotifier {
         if (data.allIncomes.any((i) => i.memberId == id)) 'income',
         if (data.allDeductions.any((d) => d.memberId == id))
           'payroll deductions',
-        if (data.accounts.any((a) => a.ownerId == id || a.beneficiaryId == id))
+        if (data.accounts
+                .any((a) => a.ownerId == id || a.beneficiaryId == id) ||
+            data.respBeneficiaries.any((b) => b.memberId == id))
           'accounts',
         if (data.positions.any((p) => p.memberId == id) ||
             data.rrspMoves.any((m) => m.memberId == id) ||
@@ -237,6 +265,8 @@ class Store extends ChangeNotifier {
         if (table == 'members') 'account_owners': 'member_id = ?',
         if (table == 'accounts') 'account_owners': 'account_id = ?',
         if (table == 'accounts') 'mortgages': 'account_id = ?',
+        if (table == 'accounts') 'resp_beneficiaries': 'account_id = ?',
+        if (table == 'members') 'resp_beneficiaries': 'member_id = ?',
         if (table == 'members') 'life_events': 'member_id = ?',
         if (table == 'members')
           'dependant_supporters': 'dependant_id = ? OR supporter_id = ?',
@@ -396,6 +426,7 @@ class Store extends ChangeNotifier {
       'life_events': 5,
       'dependant_supporters': 6,
       'rrsp_moves': 7,
+      'resp_beneficiaries': 8,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {

@@ -137,7 +137,9 @@ class AccountCard extends StatelessWidget {
     final a = account;
     final balance = data.balanceOf(a);
     final owners = data.ownersOf(a);
-    final beneficiary = data.member(a.beneficiaryId);
+    final children = a.kind == AccountKind.resp
+        ? data.beneficiariesOf(a)
+        : const <Member>[];
     final secured = data.account(a.securedById);
     final physical =
         a.kind == AccountKind.property || a.kind == AccountKind.vehicle;
@@ -157,7 +159,9 @@ class AccountCard extends StatelessWidget {
               if (described.isNotEmpty) described,
               if (owners.isNotEmpty)
                 '${owners.length == 1 ? 'Owner' : 'Owners'}: ${owners.map((m) => m.name).join(', ')}',
-              if (beneficiary != null) 'For: ${beneficiary.name}',
+              if (children.isNotEmpty)
+                'For: ${children.map((m) => m.name).join(', ')}',
+              if (a.familyPlan) 'Family plan',
               if (secured != null) 'Secured on ${secured.name}',
               if (a.maturityDate != null)
                 'Matures ${niceDate(a.maturityDate!)}',

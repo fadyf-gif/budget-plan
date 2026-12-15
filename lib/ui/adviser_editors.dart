@@ -357,6 +357,9 @@ Future<void> editRespYear(BuildContext context, Member child,
           empty: 0),
       const Field('clb_cents', 'Canada Learning Bond paid', FieldType.money,
           empty: 0),
+      const Field('withdrawal_cents', 'Withdrawn for the child that year',
+          FieldType.money,
+          empty: 0),
     ],
   );
 }
@@ -448,6 +451,10 @@ Future<void> editAdviserProfile(BuildContext context, Member member) {
     fields: child
         ? const [
             Field('birth_date', 'Date of birth', FieldType.date),
+            Field('has_sin', 'Has a Social Insurance Number', FieldType.toggle,
+                empty: 0,
+                why:
+                    'An RESP grant needs one. The number itself is not stored.'),
             Field('edu_start_year', 'Expected start of studies (year)',
                 FieldType.whole,
                 min: 2000, max: 2100, why: 'Age 18 is assumed if blank.'),

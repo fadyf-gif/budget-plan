@@ -202,6 +202,7 @@ class HouseholdData {
     List<Policy> policies = const [],
     this.lifeEvents = const [],
     this.supporters = const [],
+    this.respBeneficiaries = const [],
     this.asOf,
   })  : allMembers = members,
         allIncomes = incomes,
@@ -247,6 +248,33 @@ class HouseholdData {
   final List<Policy> allPolicies;
   final List<LifeEvent> lifeEvents;
   final List<Supporter> supporters;
+  final List<RespBeneficiary> respBeneficiaries;
+
+  /// The children an RESP is for.
+  List<Member> beneficiariesOf(Account account) => [
+        if (account.familyPlan)
+          for (final link in respBeneficiaries)
+            if (link.accountId == account.id)
+              if (member(link.memberId) case final m? when !m.archived) m,
+        if (!account.familyPlan)
+          if (member(account.beneficiaryId) case final m?) m,
+      ];
+
+  /// How much of [cents] in an RESP counts for one child. A family plan is
+  /// shared equally, with the odd cents going to the first children.
+  int respShare(Account account, int memberId, int cents) {
+    final children = beneficiariesOf(account);
+    final place = children.indexWhere((m) => m.id == memberId);
+    if (place < 0) return 0;
+    return cents ~/ children.length + (place < cents % children.length ? 1 : 0);
+  }
+
+  Iterable<Account> get resps =>
+      openAccounts.where((a) => a.kind == AccountKind.resp);
+
+  /// Planned yearly RESP contributions for one child, across every plan.
+  int respYearlyFor(int memberId) => resps.fold(
+      0, (s, a) => s + respShare(a, memberId, a.annualContributionCents));
 
   /// The people responsible for [member].
   List<Member> supportersOf(Member member) => [
@@ -289,6 +317,7 @@ class HouseholdData {
         respYears: respYears,
         policies: allPolicies,
         supporters: supporters,
+        respBeneficiaries: respBeneficiaries,
         lifeEvents: withoutEvent == null
             ? lifeEvents
             : lifeEvents.where((e) => e.id != withoutEvent).toList(),
@@ -907,37 +936,57 @@ class HouseholdData {
     return result;
   }
 
+  /// The basic grant this account's planned contributions would earn in
+  /// [year]. The limit is per child, across all of the child's plans.
   GrantEstimate grantFor(Account account, int year) {
-    final beneficiary = member(account.beneficiaryId);
-    // The grant limit is per child, across all of the child's RESPs.
-    final siblings = openAccounts
-        .where((a) =>
-            a.kind == AccountKind.resp &&
-            account.beneficiaryId != null &&
-            a.beneficiaryId == account.beneficiaryId)
-        .toList();
-    final total = siblings.isEmpty
-        ? account.annualContributionCents
-        : siblings.fold<int>(0, (s, a) => s + a.annualContributionCents);
-    final whole = basicCesg(
-      annualContributionCents: total,
-      year: year,
-      beneficiaryBirthYear: beneficiary?.birthYear,
-      grantReceivedCents: account.grantReceivedCents,
-    );
-    if (whole.cents == null || siblings.length < 2 || total == 0) return whole;
+    final children = beneficiariesOf(account);
+    if (children.isEmpty) {
+      return basicCesg(
+          annualContributionCents: account.annualContributionCents,
+          year: year);
+    }
+    var cents = 0;
+    var years = 0;
+    var shared = account.familyPlan;
+    GrantEstimate? last;
+    for (final child in children) {
+      final total = respYearlyFor(child.id);
+      final own =
+          respShare(account, child.id, account.annualContributionCents);
+      final whole = basicCesg(
+        annualContributionCents: total,
+        year: year,
+        beneficiaryBirthYear: child.birthYear,
+        grantReceivedCents:
+            account.familyPlan ? null : account.grantReceivedCents,
+      );
+      if (whole.cents == null) return whole;
+      if (total != own) shared = true;
+      cents += total == 0 ? 0 : mulDivRound(whole.cents!, own, total);
+      if (whole.yearsRemaining > years) years = whole.yearsRemaining;
+      last = whole;
+    }
     return GrantEstimate(
-      mulDivRound(whole.cents!, account.annualContributionCents, total),
-      '${whole.note} Shared between this child\'s RESPs by contribution.',
-      yearsRemaining: whole.yearsRemaining,
+      cents,
+      shared
+          ? '${last!.note} Worked out per child and shared between plans by contribution.'
+          : last!.note,
+      yearsRemaining: years,
     );
   }
 
   /// Years to project an account and why that horizon was chosen.
   (int, String) horizonFor(Account account, int year) {
-    final owner = member(account.kind == AccountKind.resp
-        ? account.beneficiaryId
+    var owner = member(account.kind == AccountKind.resp
+        ? (account.familyPlan ? null : account.beneficiaryId)
         : account.ownerId);
+    // A family plan runs until its youngest child is ready for school.
+    if (account.kind == AccountKind.resp && account.familyPlan) {
+      for (final child in beneficiariesOf(account)) {
+        final born = child.birthYear;
+        if (born != null && born > (owner?.birthYear ?? 0)) owner = child;
+      }
+    }
     final born = owner?.birthYear;
     if (account.kind == AccountKind.rrsp && born != null) {
       final age = owner!.retirementAge ?? defaultRetirementAge;
