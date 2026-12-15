@@ -50,8 +50,8 @@ be stored; mortgage analysis; RRSP/TFSA positions; RESP yearly ledger; advisor.
 | 5 | v7 | Annual RRSP/TFSA review and prompts | Done |
 | 6 | v8 | RESP beneficiaries (individual and family), funding, withdrawals | Done |
 | 7 | | Compact comparison when creating a short-term goal | Done |
-| 8 | v9 | Contribution confirmations as transfers, reversal | |
-| 9 | v9 | Salary deposit account per earner | |
+| 8 | v9 | Contribution confirmations as transfers, reversal | Done |
+| 9 | v10 | Salary deposit account per earner | |
 | 10 | | PIN lock with secure storage | |
 | 11 | | Integration review, builds, report | |
 

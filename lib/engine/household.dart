@@ -509,6 +509,28 @@ class HouseholdData {
           m.role == MemberRole.earner || incomes.any((i) => i.memberId == m.id))
       .toList();
 
+  /// The account where [memberId]'s pay is deposited, if one is marked.
+  Account? salaryAccountFor(int memberId) => openAccounts
+      .where((a) => a.salaryMemberId == memberId)
+      .firstOrNull;
+
+  /// The account an income's pay goes to: its own designation, otherwise the
+  /// earner's main salary account.
+  Account? salaryAccountOfIncome(Income income) =>
+      openAccounts.where((a) => a.salaryIncomeId == income.id).firstOrNull ??
+      openAccounts
+          .where((a) =>
+              a.salaryMemberId == income.memberId && a.salaryIncomeId == null)
+          .firstOrNull;
+
+  /// Earners with a work income but no account marked for their pay.
+  List<Member> get earnersWithoutSalaryAccount => [
+        for (final m in members)
+          if (incomes.any((i) => i.memberId == m.id && i.type.isWork) &&
+              salaryAccountFor(m.id) == null)
+            m
+      ];
+
   List<Account> get openAccounts =>
       accounts.where((a) => !a.archived).toList();
 

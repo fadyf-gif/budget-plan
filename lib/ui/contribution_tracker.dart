@@ -206,7 +206,9 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
       TextEditingController(text: centsToText(widget.interval.plannedCents));
   late int? from = widget.cash.any((a) => a.id == widget.from)
       ? widget.from
-      : (widget.cash.length == 1 ? widget.cash.first.id : null);
+      : (widget.cash.length == 1
+          ? widget.cash.first.id
+          : _onlySalaryAccount());
   late int? to = widget.targets.any((a) => a.id == widget.to)
       ? widget.to
       : null;
@@ -215,6 +217,15 @@ class _ConfirmDialogState extends State<_ConfirmDialog> {
       : widget.today;
   int? entryId;
   String? error;
+
+  /// With one account marked for pay, savings come from there by default.
+  int? _onlySalaryAccount() {
+    final marked = [
+      for (final a in widget.cash)
+        if (a.salaryMemberId != null) a.id
+    ];
+    return marked.length == 1 ? marked.first : null;
+  }
 
   /// Transfers already recorded into the chosen account in this interval and
   /// not yet counted for another confirmation.

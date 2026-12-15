@@ -274,6 +274,10 @@ class Account {
   int? get rateBps => _int(row['rate_bps']);
   int? get minPaymentCents => _int(row['min_payment_cents']);
 
+  /// The earner whose pay is deposited here, and which of their incomes.
+  int? get salaryMemberId => _int(row['salary_member_id']);
+  int? get salaryIncomeId => _int(row['salary_income_id']);
+
   /// Since when planned contributions are being tracked.
   DateTime? get planStart => parseDate(row['plan_start'] as String?);
 

@@ -634,6 +634,17 @@ Future<int?> editAccount(BuildContext context,
     context,
     title: account == null ? 'Add an account or debt' : 'Edit ${account.name}',
     initial: initial,
+    validate: (v) {
+      final job = v['salary_income_id'] as int?;
+      final person = v['salary_member_id'] as int?;
+      if (of(v) == AccountKind.chequing && job != null) {
+        final income = data.incomes.where((i) => i.id == job).firstOrNull;
+        if (income == null || income.memberId != person) {
+          return 'That job belongs to someone else. Choose the job of the person whose pay this is.';
+        }
+      }
+      return null;
+    },
     fields: [
       Field('kind', 'Type', FieldType.choice,
           required: true,
@@ -773,6 +784,25 @@ Future<int?> editAccount(BuildContext context,
             visible: (v) => _securable.contains(of(v))),
       Field('maturity_date', 'Paid off or matures by', FieldType.date,
           visible: (v) => debt(v) && of(v) != AccountKind.creditCard),
+      if (data.earners.isNotEmpty)
+        Field('salary_member_id', 'Pay is deposited here for (optional)',
+            FieldType.choice,
+            options: [for (final m in data.earners) (m.id as Object, m.name)],
+            why:
+                'One account per earner. Choosing someone already set to another account moves it here. Other deposits are not counted as pay.',
+            visible: (v) => of(v) == AccountKind.chequing),
+      if (data.incomes.any((i) => i.type.isWork))
+        Field('salary_income_id', 'Which job (optional)', FieldType.choice,
+            options: [
+              for (final i in data.incomes)
+                if (i.type.isWork)
+                  (
+                    i.id as Object,
+                    '${data.member(i.memberId)?.name ?? ''}: ${i.label}'
+                  ),
+            ],
+            visible: (v) =>
+                of(v) == AccountKind.chequing && v['salary_member_id'] != null),
       Field('allocation', 'Investment mix notes (optional)', FieldType.text,
           example: '60% stocks, 40% bonds', visible: invest),
       Field('opened_on', 'Date opened (optional)', FieldType.date,

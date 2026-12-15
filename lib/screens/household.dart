@@ -187,6 +187,9 @@ class MemberCard extends StatelessWidget {
           ),
           if (pay != null) ...[
             const Divider(),
+            if (earner)
+              Fact('Pay is deposited in',
+                  data.salaryAccountFor(member.id)?.name ?? 'No account marked'),
             if (pay.netCents != null) ...[
               Fact('Gross a year', money(pay.grossCents)),
               Fact('Take-home a year', money(pay.netCents!), strong: true),

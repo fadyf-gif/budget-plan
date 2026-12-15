@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 9;
+const schemaVersion = 10;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
@@ -445,6 +445,39 @@ EXISTS (SELECT 1 FROM contributions c WHERE
   (c.entry_id = OLD.id AND (c.created_entry = 1 OR c.status = 'done'))
   OR c.reversal_entry_id = OLD.id)''';
 
+/// Version 10 lets a chequing account be marked as where an earner's pay is
+/// deposited. One account per earner, and one per employment income.
+const _version10 = [
+  'ALTER TABLE accounts ADD COLUMN salary_member_id INTEGER REFERENCES members(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN salary_income_id INTEGER REFERENCES incomes(id) ON DELETE SET NULL',
+  'CREATE UNIQUE INDEX one_salary_account_per_member ON accounts(salary_member_id) WHERE salary_member_id IS NOT NULL AND archived = 0',
+  'CREATE UNIQUE INDEX one_salary_account_per_income ON accounts(salary_income_id) WHERE salary_income_id IS NOT NULL AND archived = 0',
+  '''
+  CREATE TRIGGER salary_rules_insert BEFORE INSERT ON accounts
+  WHEN NEW.salary_member_id IS NOT NULL AND NEW.kind <> 'chequing'
+  BEGIN SELECT RAISE(ABORT, 'Only a chequing account can receive salary.'); END''',
+  '''
+  CREATE TRIGGER salary_rules_update BEFORE UPDATE ON accounts
+  WHEN NEW.salary_member_id IS NOT NULL AND NEW.kind <> 'chequing'
+  BEGIN SELECT RAISE(ABORT, 'Only a chequing account can receive salary.'); END''',
+  '''
+  CREATE TRIGGER salary_income_owner BEFORE UPDATE OF salary_income_id, salary_member_id ON accounts
+  WHEN NEW.salary_income_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM incomes WHERE id = NEW.salary_income_id AND member_id IS NEW.salary_member_id)
+  BEGIN SELECT RAISE(ABORT, 'That income belongs to someone else.'); END''',
+  '''
+  CREATE TRIGGER salary_income_owner_new BEFORE INSERT ON accounts
+  WHEN NEW.salary_income_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM incomes WHERE id = NEW.salary_income_id AND member_id IS NEW.salary_member_id)
+  BEGIN SELECT RAISE(ABORT, 'That income belongs to someone else.'); END''',
+];
+
+Future<void> upgradeToVersion10(DatabaseExecutor db) async {
+  for (final statement in _version10) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion9(DatabaseExecutor db) async {
   for (final statement in _version9) {
     await db.execute(statement);
@@ -525,9 +558,14 @@ Future<void> createSchemaVersion8(DatabaseExecutor db) async {
   await upgradeToVersion8(db);
 }
 
-Future<void> createSchema(DatabaseExecutor db) async {
+Future<void> createSchemaVersion9(DatabaseExecutor db) async {
   await createSchemaVersion8(db);
   await upgradeToVersion9(db);
+}
+
+Future<void> createSchema(DatabaseExecutor db) async {
+  await createSchemaVersion9(db);
+  await upgradeToVersion10(db);
 }
 
 const _v1Kinds = {

@@ -45,6 +45,7 @@ class Store extends ChangeNotifier {
             if (from < 7) await upgradeToVersion7(db);
             if (from < 8) await upgradeToVersion8(db);
             if (from < 9) await upgradeToVersion9(db);
+            if (from < 10) await upgradeToVersion10(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -146,10 +147,53 @@ class Store extends ChangeNotifier {
       final duplicate = duplicateMember(values);
       if (duplicate != null) throw StateError(duplicate);
     }
-    final body = _withPlanStart(table, values);
-    final id = await _db.transaction((tx) => _write(tx, table, body));
+    final body = Map<String, Object?>.of(_withPlanStart(table, values));
+    final id = await _db.transaction((tx) async {
+      if (table == 'accounts') await _claimSalary(tx, body);
+      return _write(tx, table, body);
+    });
     await reload();
     return id;
+  }
+
+  /// Marking an account for someone's pay takes the mark off any other
+  /// account, so each earner and each income has one place their pay goes.
+  Future<void> _claimSalary(DatabaseExecutor db, DbRow values) async {
+    final id = values['id'] as int?;
+    final touches = values.containsKey('salary_member_id') ||
+        values.containsKey('salary_income_id');
+    final kind = values.containsKey('kind')
+        ? values['kind']
+        : data.account(id)?.kind.name;
+    if (kind != 'chequing') {
+      if (touches || values.containsKey('kind')) {
+        values['salary_member_id'] = null;
+        values['salary_income_id'] = null;
+      }
+      return;
+    }
+    if (!touches) return;
+    final member = values['salary_member_id'] as int?;
+    if (member == null) {
+      values['salary_income_id'] = null;
+      return;
+    }
+    final income = values['salary_income_id'] as int?;
+    for (final (column, wanted) in [
+      ('salary_member_id', member),
+      if (income != null) ('salary_income_id', income),
+    ]) {
+      final rows = await db.query('accounts',
+          where: '$column = ? AND archived = 0 AND id IS NOT ?',
+          whereArgs: [wanted, id]);
+      for (final row in rows) {
+        await _write(db, 'accounts', {
+          'id': row['id'],
+          'salary_member_id': null,
+          'salary_income_id': null,
+        });
+      }
+    }
   }
 
   /// Notes when a regular contribution is first planned, so intervals can be

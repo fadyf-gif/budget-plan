@@ -155,7 +155,12 @@ class AccountCard extends StatelessWidget {
         children: [
           RecordTile(
             title: a.name,
-            tags: [a.kind.label, if (a.archived) 'Archived'],
+            tags: [
+              a.kind.label,
+              if (a.archived) 'Archived',
+              if (a.salaryMemberId != null)
+                'Pay: ${data.member(a.salaryMemberId)?.name ?? ''}',
+            ],
             subtitle: [
               if (described.isNotEmpty) described,
               if (owners.isNotEmpty)
