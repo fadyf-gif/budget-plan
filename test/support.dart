@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:budget_plan/app.dart';
+import 'package:budget_plan/services/passcode.dart';
 import 'package:budget_plan/data/store.dart';
 import 'package:budget_plan/services/files.dart';
 import 'package:flutter/material.dart';
@@ -59,9 +60,10 @@ Future<void> loadFonts() async {
 }
 
 Future<MemoryFiles> pumpApp(WidgetTester tester, Store store,
-    [MemoryFiles? files]) async {
+    [MemoryFiles? files, Passcode? passcode]) async {
   final gateway = files ?? MemoryFiles();
-  await tester.pumpWidget(PlannerApp(store: store, files: gateway));
+  await tester
+      .pumpWidget(PlannerApp(store: store, files: gateway, passcode: passcode));
   await tester.pumpAndSettle();
   return gateway;
 }

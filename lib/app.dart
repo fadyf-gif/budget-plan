@@ -3,14 +3,20 @@ import 'package:flutter/material.dart';
 import 'data/store.dart';
 import 'screens/shell.dart';
 import 'services/files.dart';
+import 'services/passcode.dart';
+import 'ui/lock_screen.dart';
 import 'ui/scope.dart';
 import 'ui/theme.dart';
 
 class PlannerApp extends StatelessWidget {
-  const PlannerApp({required this.store, required this.files, super.key});
+  const PlannerApp(
+      {required this.store, required this.files, this.passcode, super.key});
 
   final Store store;
   final FileGateway files;
+
+  /// The optional passcode lock. Null where it is not offered.
+  final Passcode? passcode;
 
   @override
   Widget build(BuildContext context) => AppScope(
@@ -26,6 +32,15 @@ class PlannerApp extends StatelessWidget {
             darkTheme: buildTheme(palette, Brightness.dark),
             themeMode: parseThemeMode(settings['theme_mode']),
             home: const Home(),
+            builder: (context, child) {
+              final lock = passcode;
+              return PasscodeScope(
+                passcode: lock,
+                child: lock == null
+                    ? child!
+                    : LockGate(passcode: lock, child: child!),
+              );
+            },
           );
         }),
       );

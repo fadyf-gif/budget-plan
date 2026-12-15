@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
 import 'advisor/advisor_page.dart';
 import 'goals.dart';
@@ -90,6 +91,7 @@ class _ShellState extends State<Shell> {
                             : NavigationRailLabelType.all,
                         selectedIndex: _section.index,
                         onDestinationSelected: (i) => _go(Section.values[i]),
+                        trailing: const LockButton(),
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Image.asset('assets/branding/icon.png',
@@ -122,6 +124,7 @@ class _ShellState extends State<Shell> {
           const Text('Financial Planner'),
         ]),
         actions: [
+          const LockButton(),
           for (final s in Section.values)
             if (!Section.primary.contains(s))
             IconButton(

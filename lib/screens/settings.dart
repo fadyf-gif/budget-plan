@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../core/dates.dart';
 import '../engine/tax_tables.dart';
 import '../ui/editors.dart';
+import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -49,6 +50,7 @@ class SettingsPage extends StatelessWidget {
           minWidth: 420,
           maxColumns: 2,
           children: [
+            const AppLockPanel(),
             Panel(
               title: 'Theme',
               child: Column(

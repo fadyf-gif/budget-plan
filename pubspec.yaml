@@ -9,7 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  crypto: ^3.0.6
   file_picker: ^13.6.2
+  flutter_secure_storage: ^9.2.4
   path: ^1.9.1
   path_provider: ^2.1.5
   pdf: ^3.11.3
