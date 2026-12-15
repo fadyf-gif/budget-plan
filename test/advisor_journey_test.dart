@@ -35,6 +35,9 @@ void main() {
     await fill(tester, 'rrsp_limit_cents', '30000');
     await tapOn(tester, find.text('Save'));
     expect(store.data.positions.single.rrspLimitCents, 3000000);
+    // Saving the yearly figures asks before changing the plan.
+    expect(find.textContaining('Update the 2026 plan'), findsOneWidget);
+    await tapOn(tester, find.text('Cancel'));
     expect(find.text('Room left to contribute'), findsOneWidget);
 
     await view('Education');
