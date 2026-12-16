@@ -124,7 +124,6 @@ List<GoalSuggestion> suggestGoals(Planning p) {
   // RESP for each child, unless the household said they will not save.
   for (final c in p.children) {
     final id = c.member.id;
-    if (data.intSetting('resp_opt_out_$id') == 1) continue;
     final status = c.status;
     final resp = data.openAccounts
         .where((a) => a.kind == AccountKind.resp && a.beneficiaryId == id)
@@ -149,7 +148,7 @@ List<GoalSuggestion> suggestGoals(Planning p) {
           : 'RESP contributions recorded: ${formatMoney(status.contributionsCents, showCents: false)}; grants received: ${formatMoney(status.basicCents, showCents: false)}.',
       assumptions: const [
         'Grant eligibility and room must be confirmed with the RESP provider or CRA; the target is the contribution that earns the full lifetime grant, not a requirement.',
-        'Choose "I will not use a RESP" to remove this goal.',
+        'Remove this suggestion if you do not plan to use a RESP.',
       ],
     ));
   }
