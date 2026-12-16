@@ -281,3 +281,10 @@ Defects found and fixed, each with a regression test:
 Checked and found correct (no change): CESG rates and room, CPP/OAS adjustment rates, 2027 federal brackets, TFSA/RRSP limits, 2027 YMPE/YAMPE, payroll tax on non-taxable income, income start/end dates, double-confirmation guard, undo, backup round trip.
 
 Not verified or not done: see the limitations in docs/TAX_SOURCES.md. No manual device testing, emulator launch test, or large-dataset performance run was possible in this environment; CI runs layout and journey tests only.
+
+## Accuracy audit (brief 7)
+
+- **OAS recovery.** CRA treats the repayment as a deduction in finding taxable income (line 23500) and also as tax payable. The brief asked for the opposite; the existing "tax on income less repayment, plus repayment" is the CRA treatment and was kept. One real defect was found and fixed: `capitalGainTax` ignored the deduction, so tax on a gain that triggered recovery was overstated. Independent reference: `tool/oas_reference.py` (uses `tool/tax_reference.py`), eight cases across 2026 and 2027, plus a gain case.
+- **Two-person retirement.** New `engine/couple.dart`: each person has their own RRSP, TFSA, non-registered account, CPP and start age, OAS and start age, workplace pension, pay, retirement age and age at death. Tax and OAS recovery are per person. Survivors inherit accounts tax-free; spending drops to an editable share; a workplace pension continues at an editable share. Pension splitting is optional and chosen by lowest combined tax. The Tax planning view now uses it.
+- **Stress tests.** Added three bad years right after retiring, and living five years longer.
+- **Database security.** See `docs/DATA_SECURITY.md`. The working database is still not encrypted; Android system backup is now off.
