@@ -54,13 +54,13 @@ void main() {
       useSize(tester, entry.value);
       final store = await memoryStore();
       await pumpApp(tester, store);
-      for (var step = 1; step <= 9; step++) {
+      for (var step = 1; step <= 10; step++) {
         expect(tester.takeException(), isNull, reason: 'step $step');
         if (autoUpdateGoldenFiles && step < 3) {
           await expectLater(find.byType(MaterialApp),
               matchesGoldenFile('shots/${entry.key}-setup$step.png'));
         }
-        if (step < 9) await tapOn(tester, find.text('Skip'));
+        if (step < 10) await tapOn(tester, find.text('Skip'));
       }
       await tapOn(tester, find.text('See my overview'));
       for (final section in Section.values) {
