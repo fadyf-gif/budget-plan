@@ -5,7 +5,10 @@ import '../../ui/adviser_editors.dart';
 import '../../ui/scope.dart';
 import '../../ui/widgets.dart';
 import 'commitments.dart';
+import 'estate_view.dart';
 import 'overview.dart';
+import 'risk_view.dart';
+import 'tax_plan_view.dart';
 import 'tax.dart';
 
 enum AdvisorView {
@@ -18,6 +21,9 @@ enum AdvisorView {
   mortgage('Mortgage'),
   tax('RRSP and TFSA'),
   protection('Protection'),
+  estate('Estate'),
+  investing('Investment risk'),
+  taxPlan('Tax planning'),
   sources('Sources');
 
   const AdvisorView(this.label);
@@ -71,6 +77,9 @@ class _AdvisorPageState extends State<AdvisorPage> {
             AdvisorView.mortgage => MortgageSection(p),
             AdvisorView.tax => TaxView(p),
             AdvisorView.protection => ProtectionView(p),
+            AdvisorView.estate => EstateView(p),
+            AdvisorView.investing => InvestmentRiskView(p),
+            AdvisorView.taxPlan => TaxPlanView(p),
             AdvisorView.sources => const SourcesView(),
           },
         ),
