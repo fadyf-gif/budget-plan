@@ -31,13 +31,16 @@ int taxOnExtra(int baseCents, int extraCents, int year) =>
 
 /// OAS repaid at [incomeCents] of net income when [oasCents] a year is
 /// received.
-int oasRecoveryOn(int incomeCents, int oasCents) =>
-    incomeCents <= oasRecoveryThresholdCents
-        ? 0
-        : math.min(oasCents,
-            (incomeCents - oasRecoveryThresholdCents) *
+int oasRecoveryOn(int incomeCents, int oasCents, {int? year}) {
+  final threshold =
+      year == null ? oasRecoveryThresholdCents : oasRecoveryThresholdFor(year);
+  return incomeCents <= threshold
+      ? 0
+      : math.min(oasCents,
+            (incomeCents - threshold) *
                 oasRecoveryRateBps ~/
                 10000);
+}
 
 /// Tax on the next dollars earned at [incomeCents], in basis points, measured
 /// over a $1,000 step.
@@ -105,8 +108,8 @@ CapitalGainResult capitalGainTax({
   final used = math.min(included, carriedLossCents);
   final taxable = included - used;
   final tax = taxOnExtra(otherIncomeCents, taxable, year);
-  final recovery = oasRecoveryOn(otherIncomeCents + taxable, oasCents) -
-      oasRecoveryOn(otherIncomeCents, oasCents);
+  final recovery = oasRecoveryOn(otherIncomeCents + taxable, oasCents, year: year) -
+      oasRecoveryOn(otherIncomeCents, oasCents, year: year);
   return CapitalGainResult(
     gainCents: gain,
     taxableGainCents: taxable,
@@ -395,7 +398,7 @@ WithdrawalOutcome simulateWithdrawals(
       var recovery = 0;
       for (var i = 0; i < people; i++) {
         final income = (plan.guaranteedCents + r + included) ~/ people;
-        final back = oasRecoveryOn(income, plan.oasCents ~/ people);
+        final back = oasRecoveryOn(income, plan.oasCents ~/ people, year: year);
         recovery += back;
         tax += incomeTaxOn(income - back, year) + back;
       }

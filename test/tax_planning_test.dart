@@ -327,5 +327,15 @@ void main() {
       // CRA factor at 71 is 5.28%: 100,000,000 x 0.0528.
       expect(out.years[1].rrspWithdrawalCents, 5280000);
     });
+
+    test('OAS recovery threshold follows the tax year', () {
+      // CRA: 2026 $95,323, 2027 $97,801; 15% of income above, capped at OAS.
+      expect(oasRecoveryOn(10000000, 900000, year: 2026),
+          (10000000 - 9532300) * 15 ~/ 100);
+      expect(oasRecoveryOn(10000000, 900000, year: 2027),
+          (10000000 - 9780100) * 15 ~/ 100);
+      expect(oasRecoveryOn(9780100, 900000, year: 2027), 0);
+      expect(oasRecoveryOn(30000000, 900000, year: 2027), 900000);
+    });
   });
 }

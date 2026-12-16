@@ -60,6 +60,12 @@ const oasLateBpsPerMonth = 60;
 const oasFullResidenceYears = 40;
 const oasMinimumResidenceYears = 10;
 const oasRecoveryThresholdCents = 9532300;
+
+/// OAS recovery threshold by tax year (CRA indexation page: 2026 $95,323,
+/// 2027 $97,801). Other years use the nearest published one.
+const oasRecoveryThresholdByYear = {2026: 9532300, 2027: 9780100};
+int oasRecoveryThresholdFor(int year) =>
+    year <= 2026 ? 9532300 : oasRecoveryThresholdByYear[year] ?? 9780100;
 const oasRecoveryRateBps = 1500;
 
 int cppAdjustedMonthly(int at65Cents, int startAge) {
