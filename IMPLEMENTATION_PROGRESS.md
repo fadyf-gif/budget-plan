@@ -362,3 +362,28 @@ changes:
 * **Independent Monte Carlo reference** (`tool/monte_carlo_reference.py`): the
   return process and ruin rate cross-checked against a separate Python
   implementation with its own random numbers.
+
+## Brief 11: visual redesign
+
+A luxury identity applied through the shared widgets rather than screen by
+screen, so every page changed at once and none of them drifted apart. Full
+specification in `docs/DESIGN.md`.
+
+* **Meridian palette** (deep navy, warm cream, forest green, champagne), the
+  new default. The three earlier palettes still work and are still selectable.
+* **Typography**: one scale, tabular figures for money, letterspaced eyebrow
+  labels.
+* **Components** (`lib/ui/premium.dart`, `lib/ui/motion.dart`): counting
+  figures, progress tracks, the dashboard introduction, the single deep
+  feature card, headline figures, staggered entrances, desktop hover.
+* **Dashboard** now opens with where the household stands — net worth, the
+  two figures that qualify it, and an honest line about what it rests on —
+  then the one recommendation most worth acting on in the app's single deep
+  card, then everything else.
+* **Charts**: an area under the first series, a left-to-right draw-on with the
+  axes drawn in full first, rounded joins, an end-point marker, bars that fill.
+* **Motion**: nothing loops, nothing delays a figure, reduced motion is
+  honoured by showing the finished state at once.
+
+No calculation, database, encryption or backup file was touched, and no
+dependency was added.
