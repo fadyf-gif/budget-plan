@@ -266,3 +266,18 @@ data (user supplies returns); database file not encrypted, only backups;
 no live AI call (the brief is text to paste into an assistant); debt payoff
 strategies (avalanche/snowball) not built as a separate tool; screens checked by
 layout tests, not on a device.
+
+## Final QA pass (brief 6)
+
+Defects found and fixed, each with a regression test:
+
+1. **Bracket-fill withdrawal** used only the federal first bracket ($58,523). It now uses the lower of federal and Ontario ($53,891 in 2026).
+2. **RRIF minimum** began at age 72; it now begins at 71 (the factor for age 71 on January 1 of the first year after conversion).
+3. **OAS recovery threshold** was one fixed 2026 figure for all years; now by year (2026 $95,323, 2027 $97,801).
+4. **HBP withdrawal limit** was not checked; now $60,000 (from 2024) or $35,000 before, enforced in the form.
+5. **RRSP recommendation** could appear while a shortfall, short emergency fund or costly debt existed; it now waits for those, and shows TFSA room and its assumptions.
+6. **Recommendation order** relied on an unstable sort inside a severity level; now deterministic.
+
+Checked and found correct (no change): CESG rates and room, CPP/OAS adjustment rates, 2027 federal brackets, TFSA/RRSP limits, 2027 YMPE/YAMPE, payroll tax on non-taxable income, income start/end dates, double-confirmation guard, undo, backup round trip.
+
+Not verified or not done: see the limitations in docs/TAX_SOURCES.md. No manual device testing, emulator launch test, or large-dataset performance run was possible in this environment; CI runs layout and journey tests only.

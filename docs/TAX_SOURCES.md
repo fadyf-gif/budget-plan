@@ -38,3 +38,24 @@ accuracy percentage is claimed.
 
 Add a `TaxTable` in `tax_tables.dart`, add the year to `tool/tax_reference.py`,
 regenerate the test vectors and update this file.
+
+## Rules added in the planning suite (checked 2026-12-16)
+
+| Rule | Value in the app | Source |
+|---|---|---|
+| Capital gains inclusion | 50% (the proposed increase was cancelled in March 2025) | CRA / Dept. of Finance |
+| RRIF minimum | Age 71 to 94: factor table; under 71: 1/(90 - age); 95+: 20%. First minimum the year after the RRIF is opened (age 71 on Jan 1) | CRA RRIF minimum amounts |
+| OAS recovery tax | 15% of net income above the threshold: 2026 $95,323, 2027 $97,801 | CRA indexation page |
+| OAS amount | $762.50 a month at 65-74 (Oct-Dec 2026); 75+ top-up of 10% is **not** modelled (conservative) | Service Canada |
+| CPP / OAS timing | CPP -0.6%/month before 65 (max -36%), +0.7%/month after (max +42%); OAS +0.6%/month after 65 (max +36%) | Service Canada |
+| HBP | Limit $60,000 (from Apr 16, 2024; $35,000 before). Repayment over 15 years, starting the 2nd year after withdrawal, or the 5th for first withdrawals Jan 1 2022 - Dec 31 2028 | CRA HBP pages |
+| TFSA / RRSP limits | 2026 $7,000 / $33,810; 2027 $7,500 / $35,390 | CRA registered plans |
+| Federal brackets 2027 | First bracket to $60,044, then $120,088, $186,157, $265,203 | CRA indexation page |
+| Ontario probate (EAT) | $0 to $50,000, then $15 per $1,000 or part | Ontario Estate Administration Tax Act |
+
+Withdrawal strategies fill the first bracket up to the **lower** of the federal
+and Ontario first-bracket limits.
+
+Known limits: age amount, pension income credit and pension splitting are not
+applied; provinces other than Ontario are not supported; tax brackets after 2027
+repeat the 2027 table.
