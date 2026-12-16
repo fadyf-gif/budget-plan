@@ -1,6 +1,7 @@
 // Regression tests for defects found in the final quality audit.
 import 'package:budget_plan/engine/advisor.dart';
 import 'package:budget_plan/engine/planning.dart';
+import 'package:budget_plan/engine/retirement.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -92,6 +93,22 @@ void main() {
       }
     }
     expect(d.netWorthCents(), assets - debts);
+    await store.close();
+  });
+
+  test('early bad returns and longer life both lower sustainable spending',
+      () async {
+    final store = await memoryStore();
+    await seed(store);
+    await seedPlanning(store);
+    final p = Planning(store.data, store.today);
+    final input = p.retirement!;
+    final base = projectRetirement(input).sustainableMonthlyCents;
+    final results = {for (final (l, r) in stressTests(input)) l: r};
+    final bad = results.entries.firstWhere((e) => e.key.startsWith('Three bad'));
+    final longer = results.entries.firstWhere((e) => e.key.startsWith('Living 5'));
+    expect(bad.value.sustainableMonthlyCents, lessThan(base));
+    expect(longer.value.sustainableMonthlyCents, lessThan(base));
     await store.close();
   });
 }

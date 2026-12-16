@@ -9,8 +9,11 @@ def replace(path, old, new):
     open(path, 'w', encoding='utf-8').write(text.replace(old, new))
 
 def android():
+    # allowBackup=false keeps the unencrypted database out of Google Drive
+    # and adb backups; the app's own encrypted backup is the supported route.
     replace('android/app/src/main/AndroidManifest.xml',
-            'android:label="budget_plan"', 'android:label="Financial Planner"')
+            'android:label="budget_plan"',
+            'android:label="Financial Planner"\n        android:allowBackup="false"')
     shutil.copytree('platform/android/res', 'android/app/src/main/res',
                     dirs_exist_ok=True)
     # The secure storage plugin needs Android 6 or later.

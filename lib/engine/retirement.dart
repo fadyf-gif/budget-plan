@@ -98,6 +98,7 @@ class RetirementInput {
     int? spendingMonthlyCents,
     int? nominalReturnBps,
     int? inflation,
+    int? planToAge,
   }) =>
       RetirementInput(
         year: year,
@@ -108,7 +109,7 @@ class RetirementInput {
             spendingMonthlyCents ?? this.spendingMonthlyCents,
         nominalReturnBps: nominalReturnBps ?? this.nominalReturnBps,
         inflation: inflation ?? this.inflation,
-        planToAge: planToAge,
+        planToAge: planToAge ?? this.planToAge,
         mortgageAnnualCents: mortgageAnnualCents,
         mortgageYears: mortgageYears,
         savingRrspShare: savingRrspShare,
@@ -472,6 +473,20 @@ RetirementInput _withExtra(RetirementInput input, int extra) {
 }
 
 /// The same household under harsher conditions.
+/// Real returns for every year from today, with [bad] replacing the first
+/// years of retirement. Shows how the order of returns, not just their
+/// average, can break a plan.
+RetirementResult _earlyBadYears(RetirementInput input, List<double> bad) {
+  final rate = realReturn(input.nominalReturnBps, input.inflation);
+  final length = input.yearsToRetirement + input.retirementYears + 5;
+  final returns = List<double>.filled(length, rate);
+  for (var i = 0; i < bad.length; i++) {
+    final at = input.yearsToRetirement + i;
+    if (at < length) returns[at] = bad[i];
+  }
+  return projectRetirement(input, returns: returns);
+}
+
 List<(String, RetirementResult)> stressTests(RetirementInput input) {
   RetirementResult run(RetirementInput i, [Shock shock = const Shock()]) =>
       projectRetirement(i, shock: shock);
@@ -491,6 +506,10 @@ List<(String, RetirementResult)> stressTests(RetirementInput input) {
           for (final p in input.people)
             p.copyWith(retireAge: math.max(p.age, p.retireAge - 3)),
         ]))),
+    ('Three bad years right after retiring (-15%, -10%, -5% after inflation)',
+        _earlyBadYears(input, const [-0.15, -0.10, -0.05])),
+    ('Living 5 years longer than planned',
+        run(input.copyWith(planToAge: input.planToAge + 5))),
     ('Living and health costs 15% higher',
         run(input.copyWith(
             spendingMonthlyCents:
