@@ -229,8 +229,7 @@ class ProgressTrack extends StatelessWidget {
           value: value,
           minHeight: height,
           backgroundColor: colors.hairline,
-          valueColor:
-              AlwaysStoppedAnimation(color ?? Theme.of(context).colorScheme.primary),
+          valueColor: AlwaysStoppedAnimation(color ?? colors.positive),
         ),
       ),
     );
@@ -260,7 +259,7 @@ class FeatureCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         color: colors.feature,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(colors.radius),
         border: Border.all(color: colors.metallic.withValues(alpha: 0.28)),
       ),
       child: DefaultTextStyle.merge(
@@ -324,7 +323,7 @@ class DashboardIntro extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(colors.radius + 2),
         border: Border.all(color: colors.hairline),
         gradient: LinearGradient(
           begin: Alignment.topLeft,

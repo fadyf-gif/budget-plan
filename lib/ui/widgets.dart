@@ -127,7 +127,7 @@ class Panel extends StatelessWidget {
     // anything inside, a ListTile above all, needs one to paint its ink on.
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(colors.radius),
         boxShadow: [
           // One soft shadow, close to the surface. Depth, not drama.
           BoxShadow(

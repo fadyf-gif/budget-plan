@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 Widget wrap(Widget child, {bool quietMotion = false, Brightness? brightness}) =>
     MaterialApp(
-      theme: buildTheme(AppPalette.meridian, brightness ?? Brightness.light),
+      theme: buildTheme(AppPalette.ivory, brightness ?? Brightness.light),
       home: MediaQuery(
         data: MediaQueryData(
             size: const Size(900, 700), disableAnimations: quietMotion),
@@ -199,7 +199,7 @@ void main() {
   group('the palette', () {
     test('is readable in both light and dark', () {
       for (final brightness in Brightness.values) {
-        final theme = buildTheme(AppPalette.meridian, brightness);
+        final theme = buildTheme(AppPalette.ivory, brightness);
         final colors = theme.extension<AppColors>()!;
         final surface = theme.colorScheme.surface;
         final background = theme.scaffoldBackgroundColor;
@@ -232,7 +232,7 @@ void main() {
       // contrast ratio, which answers a different question. Around 2.3 is
       // the smallest difference anyone notices; 25 is unmistakable.
       for (final brightness in Brightness.values) {
-        final theme = buildTheme(AppPalette.meridian, brightness);
+        final theme = buildTheme(AppPalette.ivory, brightness);
         final colors = theme.extension<AppColors>()!;
         final first = colors.series.take(4).toList();
         for (var i = 0; i < first.length; i++) {
@@ -247,13 +247,45 @@ void main() {
       }
     });
 
-    test('Meridian is what a new household sees', () {
-      expect(AppPalette.parse(null), AppPalette.meridian);
-      expect(AppPalette.parse('nonsense'), AppPalette.meridian);
+    test('Ivory is what a new household sees', () {
+      expect(AppPalette.parse(null), AppPalette.ivory);
+      expect(AppPalette.parse('nonsense'), AppPalette.ivory);
       // The palettes people may already have chosen still work.
+      expect(AppPalette.parse('meridian'), AppPalette.meridian);
       expect(AppPalette.parse('sage'), AppPalette.sage);
       expect(AppPalette.parse('midnight'), AppPalette.midnight);
       expect(AppPalette.parse('sand'), AppPalette.sand);
+    });
+
+    test('Ivory holds the specified colours exactly', () {
+      final theme = buildTheme(AppPalette.ivory, Brightness.light);
+      final colors = theme.extension<AppColors>()!;
+      expect(theme.scaffoldBackgroundColor,
+          const Color(0xFFF6F3EC)); // warm ivory
+      expect(theme.colorScheme.primary, const Color(0xFF14263D)); // navy
+      expect(theme.textTheme.bodyMedium!.color,
+          const Color(0xFF292D32)); // charcoal
+      expect(colors.hairline, const Color(0xFFD9D8D1)); // soft stone
+      expect(colors.positive, const Color(0xFF426B59)); // forest green
+      expect(colors.feature, const Color(0xFF14263D));
+      expect(colors.onFeature, const Color(0xFFF6F3EC));
+      expect(colors.radius, 5, reason: 'corners are barely rounded');
+      expect(theme.textTheme.headlineMedium!.fontFamily, 'Georgia',
+          reason: 'headings are set in a serif');
+      expect(theme.textTheme.displaySmall!.fontFamily, isNull,
+          reason: 'figures stay in the sans, so columns line up');
+      expect(theme.textTheme.bodyMedium!.fontFamily, isNull);
+    });
+
+    test('progress is shown in green, not in the structural colour', () {
+      final colors =
+          buildTheme(AppPalette.ivory, Brightness.light).extension<AppColors>()!;
+      expect(colors.positive, isNot(const Color(0xFF14263D)));
+      expect(
+          buildTheme(AppPalette.ivory, Brightness.light)
+              .progressIndicatorTheme
+              .color,
+          colors.positive);
     });
 
     test('every palette keeps its figures legible', () {

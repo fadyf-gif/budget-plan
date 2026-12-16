@@ -1,6 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#F4F1E8"/>
-  <g fill="none" stroke="#3F6B52" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <!-- Brushed navy: a cool highlight falling across a deep midnight base,
+         so the plate reads as metal rather than as flat colour. -->
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#27405C"/>
+      <stop offset="0.45" stop-color="#182C45"/>
+      <stop offset="1" stop-color="#0E1B2B"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <!-- User space, because the bar of the dollar sign is a vertical line
+         whose bounding box has no width for a gradient to span. -->
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse"
+                    x1="256" y1="82" x2="256" y2="430">
+      <stop offset="0" stop-color="#6FAE8C"/>
+      <stop offset="1" stop-color="#4E8A6E"/>
+    </linearGradient>
+    <clipPath id="plateClip">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#plate)"/>
+  <g clip-path="url(#plateClip)">
+    <!-- The band of light across the plate. -->
+    <rect x="-140" y="-40" width="792" height="220" transform="rotate(-28 256 256)"
+          fill="url(#sheen)"/>
+  </g>
+  <!-- A hairline edge, the way a bevelled plate catches light at its rim. -->
+  <rect x="2" y="2" width="508" height="508" rx="110" fill="none"
+        stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="4"/>
+
+  <g fill="none" stroke="url(#mark)" stroke-linecap="round" stroke-linejoin="round">
     <path stroke-width="46" d="M336 178C318 148 289 135 255 135C207 135 174 160 174 196C174 234 205 246 256 256C309 266 340 282 340 320C340 357 305 378 257 378C218 378 188 364 170 334"/>
     <path stroke-width="34" d="M256 82V135M256 378V430"/>
   </g>

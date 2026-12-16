@@ -23,6 +23,7 @@ render(svg, 256).save('platform/windows/app_icon.ico',
 # Adaptive icons: the symbol alone, inside the central safe area.
 import re
 mark = re.sub(r'\s*<rect[^>]*/>', '', svg)
+mark = re.sub(r'\s*<g clip-path="url\(#plateClip\)">.*?</g>', '', mark, flags=re.S)
 mark = mark.replace('viewBox="0 0 512 512"', 'viewBox="-100 -100 712 712"')
 res = 'platform/android/res'
 for name, k in [('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)]:
@@ -38,4 +39,4 @@ open(f'{res}/mipmap-anydpi-v26/ic_launcher.xml', 'w').write(
 os.makedirs(f'{res}/values', exist_ok=True)
 open(f'{res}/values/ic_launcher_background.xml', 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <color name="ic_launcher_background">#F4F1E8</color>\n</resources>\n')
+    '    <color name="ic_launcher_background">#14263D</color>\n</resources>\n')
