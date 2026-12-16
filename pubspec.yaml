@@ -17,9 +17,9 @@ dependencies:
   pointycastle: ^3.9.1
   pdf: ^3.11.3
   shared_preferences: ^2.5.3
-  sqflite: ^2.4.2
-  sqflite_common: ^2.5.5
-  sqflite_common_ffi: ^2.3.6
+  sqflite_common: ^2.5.10+1
+  sqflite_common_ffi: ^2.4.5
+  sqlite3: ^3.1.2
 
 dev_dependencies:
   flutter_test:
@@ -27,6 +27,15 @@ dev_dependencies:
   integration_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+
+# Bundles the SQLCipher build of SQLite with the app on every platform, so
+# the working database is encrypted at rest. Without this the app would load
+# the platform's own SQLite, which ignores the key, and it refuses to start
+# rather than write an unencrypted database.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlcipher
 
 flutter:
   uses-material-design: true

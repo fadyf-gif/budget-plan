@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'app.dart';
+import 'data/encryption.dart';
 import 'data/store.dart';
 import 'services/files.dart';
 import 'services/passcode.dart';
@@ -16,17 +14,17 @@ import 'services/passcode.dart';
 const _legacyHousehold = 'financial_planner_household_v1';
 
 Future<Store> openDeviceStore() async {
-  final DatabaseFactory factory;
-  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    sqfliteFfiInit();
-    factory = databaseFactoryFfi;
-  } else {
-    factory = sqflite.databaseFactory;
-  }
+  // Every platform opens the database through the same library, the
+  // SQLCipher build bundled by the sqlite3 package, so the file is encrypted
+  // on Android and on Windows alike.
+  sqfliteFfiInit();
+  final factory = databaseFactoryFfi;
   final directory = await getApplicationDocumentsDirectory();
-  final store = await Store.open(
-      factory: factory,
-      path: p.join(directory.path, 'budget_planner.sqlite'));
+  final path = p.join(directory.path, 'budget_planner.sqlite');
+  final encryption = DatabaseEncryption(factory: factory, log: debugPrint);
+  final keyHex = await encryption.prepare(path);
+  final store =
+      await Store.open(factory: factory, path: path, keyHex: keyHex);
 
   final prefs = await SharedPreferences.getInstance();
   if (store.data.settings['legacy_imported'] != '1') {

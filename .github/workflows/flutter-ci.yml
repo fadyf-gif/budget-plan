@@ -26,6 +26,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - name: Prove the database is encrypted
+        run: python3 tool/encryption_evidence.py
+
       - name: Render screenshots
         if: always()
         run: flutter test test/screens_test.dart --update-goldens

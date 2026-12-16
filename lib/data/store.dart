@@ -10,6 +10,7 @@ import '../engine/goal_suggestions.dart';
 import '../engine/household.dart';
 import '../engine/planning.dart';
 import 'database.dart';
+import 'encryption.dart';
 import 'models.dart';
 
 /// The single source of truth. Every write is validated by the database,
@@ -28,14 +29,23 @@ class Store extends ChangeNotifier {
     required DatabaseFactory factory,
     required String path,
     DateTime Function()? clock,
+    String? keyHex,
   }) async {
-    if (path != inMemoryDatabasePath) await backUpBeforeUpgrade(path);
+    // An encrypted file's header cannot be read, so the copy kept before a
+    // schema upgrade is made by DatabaseEncryption.prepare instead.
+    if (path != inMemoryDatabasePath && keyHex == null) {
+      await backUpBeforeUpgrade(path);
+    }
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
         version: schemaVersion,
         singleInstance: path != inMemoryDatabasePath,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = OFF'),
+        onConfigure: (db) async {
+          // SQLCipher needs the key before the first read of the file.
+          await applyKey(db, keyHex);
+          await db.execute('PRAGMA foreign_keys = OFF');
+        },
         onCreate: (db, _) => createSchema(db),
         onUpgrade: (db, from, _) async {
           if (from == 1) {
