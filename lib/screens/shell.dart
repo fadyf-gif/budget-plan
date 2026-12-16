@@ -192,7 +192,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         title: Row(children: [
           Image.asset('assets/branding/icon.png', width: 30, height: 30),
           const SizedBox(width: 10),
-          const Text('Financial Planner'),
+          const Flexible(
+            child: Text('Financial Planner',
+                maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
         ]),
         actions: [
           const LockButton(),
