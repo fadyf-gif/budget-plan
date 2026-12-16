@@ -6,7 +6,9 @@ import 'package:sqflite_common/sqlite_api.dart';
 import '../core/dates.dart';
 import '../core/iterable.dart';
 import '../core/money.dart';
+import '../engine/goal_suggestions.dart';
 import '../engine/household.dart';
+import '../engine/planning.dart';
 import 'database.dart';
 import 'models.dart';
 
@@ -50,6 +52,7 @@ class Store extends ChangeNotifier {
             if (from < 11) await upgradeToVersion11(db);
             if (from < 12) await upgradeToVersion12(db);
             if (from < 13) await upgradeToVersion13(db);
+            if (from < 14) await upgradeToVersion14(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -167,6 +170,80 @@ class Store extends ChangeNotifier {
     return id;
   }
 
+  /// Brings the proposed goals in line with the records. Safe to run any
+  /// number of times: a goal is created once per key, a goal the household
+  /// has edited is never touched, a dismissed one is not proposed again, and
+  /// one that no longer applies is archived only if it is still untouched.
+  /// Returns how many goals were added or changed.
+  Future<int> syncSuggestedGoals() async {
+    final wanted = suggestGoals(Planning(data, today));
+    final existing = {
+      for (final g in data.allGoals)
+        if (g.suggestionKey != null) g.suggestionKey!: g
+    };
+    var changes = 0;
+    await _db.transaction((tx) async {
+      for (final s in wanted) {
+        final g = existing[s.key];
+        final values = <String, Object?>{
+          'name': s.name,
+          'kind': s.longTerm ? 'long' : 'short',
+          'category': s.category,
+          'target_cents': s.targetCents,
+          'saved_cents': s.savedCents,
+          'planned_cents': s.plannedMonthlyCents,
+          'target_date': s.targetDate == null ? null : isoDate(s.targetDate!),
+          'priority': s.priority,
+          'notes': s.notes,
+          'linked_account_id': s.linkedAccountId,
+          'linked_member_id': s.linkedMemberId,
+        };
+        if (g == null) {
+          await _write(tx, 'goals', {
+            ...values,
+            'frequency': 'monthly',
+            'suggestion_key': s.key,
+            'suggestion_state': 'suggested',
+            'customized': 0,
+          });
+          changes++;
+        } else if (!g.customized && g.suggestionState != 'dismissed') {
+          if (_differs(g.row, values)) {
+            await _write(tx, 'goals', {'id': g.id, ...values, 'archived': 0});
+            changes++;
+          }
+        }
+      }
+      final keys = {for (final s in wanted) s.key};
+      for (final g in existing.values) {
+        if (!keys.contains(g.suggestionKey) &&
+            !g.customized &&
+            !g.archived &&
+            g.suggestionState != 'dismissed') {
+          await _write(tx, 'goals', {'id': g.id, 'archived': 1});
+          changes++;
+        }
+      }
+    });
+    if (changes > 0) await reload();
+    return changes;
+  }
+
+  bool _differs(DbRow row, Map<String, Object?> values) {
+    for (final e in values.entries) {
+      if (row[e.key] != e.value) return true;
+    }
+    return false;
+  }
+
+  /// Accept, postpone or dismiss a proposed goal. This is the household's
+  /// decision, not an edit, so the goal stays eligible for updates.
+  Future<void> setSuggestionState(int goalId, String state) async {
+    await _db.transaction(
+        (tx) => _write(tx, 'goals', {'id': goalId, 'suggestion_state': state}));
+    await reload();
+  }
+
   /// Inserts when [values] has no id, otherwise updates that record.
   Future<int> save(String table, DbRow values) async {
     if (table == 'members') {
@@ -174,6 +251,12 @@ class Store extends ChangeNotifier {
       if (duplicate != null) throw StateError(duplicate);
     }
     final body = Map<String, Object?>.of(_withPlanStart(table, values));
+    if (table == 'goals' && body['id'] != null && !body.containsKey('customized')) {
+      // An edit made by the household protects a proposed goal from updates.
+      final current =
+          data.allGoals.where((g) => g.id == body['id']).firstOrNull;
+      if (current?.suggestionKey != null) body['customized'] = 1;
+    }
     final id = await _db.transaction((tx) async {
       if (table == 'accounts') await _claimSalary(tx, body);
       return _write(tx, table, body);

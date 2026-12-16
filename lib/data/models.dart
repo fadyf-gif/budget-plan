@@ -477,6 +477,25 @@ class Goal {
 
   /// 1 is most important.
   int get priority => _int(row['priority']) ?? 3;
+
+  /// Set for goals the app proposed from the household's records.
+  String? get suggestionKey => row['suggestion_key'] as String?;
+
+  /// suggested, active, postponed or dismissed; null for goals the
+  /// household created themselves.
+  String? get suggestionState => row['suggestion_state'] as String?;
+
+  /// True once the household has edited the goal, so it is never
+  /// overwritten by a later update.
+  bool get customized => _bool(row['customized']);
+  int? get linkedAccountId => _int(row['linked_account_id']);
+  int? get linkedMemberId => _int(row['linked_member_id']);
+
+  /// Proposed or postponed goals do not count in any plan until accepted.
+  bool get pending =>
+      suggestionState == 'suggested' ||
+      suggestionState == 'postponed' ||
+      suggestionState == 'dismissed';
   bool get essential => _bool(row['essential']);
   bool get canDelay => row['can_delay'] == null || _bool(row['can_delay']);
   bool get partialOk => _bool(row['partial_ok']);

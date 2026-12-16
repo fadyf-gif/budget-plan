@@ -5,6 +5,7 @@ import '../ui/adviser_editors.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
+import '../ui/suggested_goals.dart';
 import 'goals.dart';
 import 'household.dart';
 import 'settings.dart';
@@ -309,6 +310,8 @@ class _OnboardingState extends State<Onboarding> {
   List<Widget> _goals(BuildContext context) {
     final data = AppScope.store(context).data;
     return [
+      const SuggestedGoalsPanel(),
+      const SizedBox(height: 12),
       Panel(
         child: Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(

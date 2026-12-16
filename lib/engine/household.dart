@@ -401,7 +401,16 @@ class HouseholdData {
       .toList();
   late final List<Budget> budgets =
       allBudgets.where((b) => !b.archived).toList();
-  late final List<Goal> goals = allGoals.where((g) => !g.archived).toList();
+  late final List<Goal> goals =
+      allGoals.where((g) => !g.archived && !g.pending).toList();
+
+  /// Goals the app has proposed that the household has not yet accepted.
+  late final List<Goal> proposedGoals = allGoals
+      .where((g) =>
+          !g.archived &&
+          (g.suggestionState == 'suggested' ||
+              g.suggestionState == 'postponed'))
+      .toList();
   late final List<Policy> policies =
       allPolicies.where((p) => !p.archived).toList();
 

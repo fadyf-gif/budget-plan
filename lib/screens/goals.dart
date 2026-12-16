@@ -9,6 +9,7 @@ import '../ui/alternatives_dialog.dart';
 import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
+import '../ui/suggested_goals.dart';
 import '../ui/widgets.dart';
 
 class GoalsPage extends StatefulWidget {
@@ -56,6 +57,7 @@ class _GoalsPageState extends State<GoalsPage> {
     return PageBody(
       title: 'Goals',
       children: [
+        const SuggestedGoalsPanel(),
         if (data.goals.isNotEmpty) ...[
           ResponsiveGrid(
             minWidth: 165,

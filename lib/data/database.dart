@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 13;
+const schemaVersion = 14;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
@@ -573,6 +573,25 @@ const _version13 = [
   WHERE status IN ('open', 'in_progress')''',
 ];
 
+/// Version 14 lets goals be suggested from the household's records. A
+/// suggested goal keeps a key so it is never created twice, a state the
+/// household controls, and a flag that stops later updates overwriting
+/// anything they changed.
+const _version14 = [
+  'ALTER TABLE goals ADD COLUMN suggestion_key TEXT',
+  "ALTER TABLE goals ADD COLUMN suggestion_state TEXT CHECK(suggestion_state IS NULL OR suggestion_state IN ('suggested','active','postponed','dismissed'))",
+  'ALTER TABLE goals ADD COLUMN customized INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE goals ADD COLUMN linked_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL',
+  'ALTER TABLE goals ADD COLUMN linked_member_id INTEGER REFERENCES members(id) ON DELETE SET NULL',
+  'CREATE UNIQUE INDEX idx_goals_suggestion ON goals(suggestion_key) WHERE suggestion_key IS NOT NULL',
+];
+
+Future<void> upgradeToVersion14(DatabaseExecutor db) async {
+  for (final statement in _version14) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion13(DatabaseExecutor db) async {
   for (final statement in _version13) {
     await db.execute(statement);
@@ -696,6 +715,7 @@ Future<void> createSchema(DatabaseExecutor db) async {
   await createSchemaVersion11(db);
   await upgradeToVersion12(db);
   await upgradeToVersion13(db);
+  await upgradeToVersion14(db);
 }
 
 const _v1Kinds = {
