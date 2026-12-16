@@ -12,6 +12,7 @@ import '../../engine/advisor.dart';
 import '../../engine/allocation.dart';
 import '../../engine/planning.dart';
 import '../../engine/references.dart';
+import '../../engine/report.dart';
 import '../../engine/scenario.dart';
 import '../../ui/forms.dart';
 import '../../ui/scope.dart';
@@ -78,6 +79,16 @@ class _SummaryViewState extends State<SummaryView> {
             icon: const Icon(Icons.download_outlined),
             label: const Text('Save yearly review'),
           ),
+          TextButton.icon(
+            onPressed: () => _saveReport(context, forAssistant: false),
+            icon: const Icon(Icons.description_outlined),
+            label: const Text('Full report'),
+          ),
+          TextButton.icon(
+            onPressed: () => _saveReport(context, forAssistant: true),
+            icon: const Icon(Icons.smart_toy_outlined),
+            label: const Text('AI-ready brief'),
+          ),
         ]),
         const SizedBox(height: 8),
         if (actions.isEmpty)
@@ -125,6 +136,18 @@ class _SummaryViewState extends State<SummaryView> {
         ],
       ],
     );
+  }
+
+  Future<void> _saveReport(BuildContext context,
+      {required bool forAssistant}) async {
+    final p = widget.p;
+    final files = AppScope.filesOf(context);
+    final text = buildPlanningReport(p, forAssistant: forAssistant);
+    final name = forAssistant
+        ? 'planning-brief-for-ai-${p.year}.txt'
+        : 'planning-report-${p.year}.txt';
+    final saved = await files.save(name, utf8.encode(text));
+    if (saved && context.mounted) toast(context, 'Report saved.');
   }
 
   Future<void> _saveReview(
