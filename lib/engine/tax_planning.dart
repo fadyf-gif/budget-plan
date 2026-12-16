@@ -138,6 +138,18 @@ int rrifFactorBps(int age) {
   return (10000 / (90 - age)).round();
 }
 
+/// The RRSP must become a RRIF by December 31 of the year the holder turns
+/// 71, so the first minimum is due the next year, when the holder is 71 on
+/// January 1 and the factor for age 71 applies.
+const rrifFirstMinimumAge = 71;
+
+/// The top of the range taxed at the lowest rate in both federal and Ontario
+/// tables: income below this stays in the first bracket of each.
+int lowestBracketTopCents(int year) {
+  final t = TaxTable.forYear(year);
+  return math.min(t.federal.first.upToCents!, t.ontario.first.upToCents!);
+}
+
 int rrifMinimumCents(int balanceCents, int age) =>
     mulDivRound(math.max(0, balanceCents), rrifFactorBps(age), 10000);
 
@@ -316,7 +328,7 @@ WithdrawalOutcome simulateWithdrawals(
   plan.validate();
   final people = plan.people;
   final rate = plan.realReturnBps / 10000;
-  final bracketTop = TaxTable.forYear(plan.year).federal.first.upToCents!;
+  final bracketTop = lowestBracketTopCents(plan.year);
   var rrsp = plan.rrspCents;
   var tfsa = plan.tfsaCents;
   var nonReg = plan.nonRegisteredCents;
@@ -329,7 +341,9 @@ WithdrawalOutcome simulateWithdrawals(
   for (var age = plan.startAge; age < plan.planToAge; age++) {
     final year = plan.year + (age - plan.startAge);
     final minimum =
-        age >= 72 ? math.min(rrsp, rrifMinimumCents(rrsp, age)) : 0;
+        age >= rrifFirstMinimumAge
+            ? math.min(rrsp, rrifMinimumCents(rrsp, age))
+            : 0;
 
     // Splits a requested amount between the accounts.
     (int, int, int) allocate(int want) {

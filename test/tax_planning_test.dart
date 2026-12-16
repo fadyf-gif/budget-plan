@@ -289,4 +289,43 @@ void main() {
           throwsArgumentError);
     });
   });
+
+  group('audit regressions', () {
+    test('lowest bracket is the lower of the federal and Ontario tops', () {
+      // CRA 2026: federal first bracket ends at 58,523; Ontario at 53,891.
+      expect(lowestBracketTopCents(2026), 5389100);
+      // 2027: federal 60,044; Ontario 55,023.
+      expect(lowestBracketTopCents(2027), 5502300);
+    });
+
+    test('bracket fill takes RRSP only up to the Ontario top', () {
+      final out = simulateWithdrawals(
+          plan(
+              rrsp: 100000000,
+              tfsa: 10000000,
+              nonReg: 50000000,
+              gain: 10000000,
+              spending: 6000000,
+              startAge: 65,
+              planTo: 66),
+          WithdrawalStrategy.bracketFill);
+      final first = out.years.first;
+      expect(first.rrspWithdrawalCents, 5389100);
+      expect(first.nonRegisteredWithdrawalCents, greaterThan(0));
+    });
+
+    test('RRIF minimum starts at 71 using the age-71 factor', () {
+      final out = simulateWithdrawals(
+          plan(
+              rrsp: 100000000,
+              spending: 1000000,
+              guaranteed: 1000000,
+              startAge: 70,
+              planTo: 72),
+          WithdrawalStrategy.nonRegisteredFirst);
+      expect(out.years[0].rrspWithdrawalCents, 0); // age 70
+      // CRA factor at 71 is 5.28%: 100,000,000 x 0.0528.
+      expect(out.years[1].rrspWithdrawalCents, 5280000);
+    });
+  });
 }

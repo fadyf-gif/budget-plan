@@ -164,10 +164,10 @@ class _TaxPlanViewState extends State<TaxPlanView> {
             rows: [
               for (final r in rrifSchedule(
                   balanceCents: rrsp,
-                  startAge: 72,
+                  startAge: 71,
                   endAge: 95,
                   returnBps: real))
-                if (const {72, 75, 80, 85, 90, 95}.contains(r.age))
+                if (const {71, 75, 80, 85, 90, 95}.contains(r.age))
                   [
                     '${r.age}',
                     rateText(rrifFactorBps(r.age)),
@@ -229,7 +229,7 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     '${money(plan.guaranteedCents ~/ 12)} a month of CPP, OAS and pensions, '
                     '${plan.people == 2 ? 'income split evenly between two people, ' : ''}'
                     'a ${rateText(real)} return after inflation, and tax brackets that rise with inflation. '
-                    'Age and pension credits are ignored, so tax is a little high. A RRIF minimum is taken from age 72. '
+                    'Age and pension credits are ignored, so tax is a little high. A RRIF minimum is taken from age 71 (the year after the RRIF is opened). '
                     '"Left after tax" deducts the tax the final return would owe on the RRSP and gains.',
                     style: Theme.of(context).textTheme.bodySmall),
               ]),
