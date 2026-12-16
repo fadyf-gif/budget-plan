@@ -123,11 +123,11 @@ class Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Container(
+    // The shadow sits outside the card so the card itself stays a Material:
+    // anything inside, a ListTile above all, needs one to paint its ink on.
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: context.scheme.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.hairline),
         boxShadow: [
           // One soft shadow, close to the surface. Depth, not drama.
           BoxShadow(
@@ -137,28 +137,30 @@ class Panel extends StatelessWidget {
           ),
         ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (title != null || action != null)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(title ?? '', style: context.text.titleMedium),
-                  ),
-                  if (action != null) action!,
-                ],
-              ),
-            if (note != null) ...[
-              if (title != null) const SizedBox(height: 2),
-              Text(note!, style: context.text.bodySmall),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (title != null || action != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(title ?? '', style: context.text.titleMedium),
+                    ),
+                    if (action != null) action!,
+                  ],
+                ),
+              if (note != null) ...[
+                if (title != null) const SizedBox(height: 2),
+                Text(note!, style: context.text.bodySmall),
+              ],
+              if (title != null || note != null) const SizedBox(height: 14),
+              child,
             ],
-            if (title != null || note != null) const SizedBox(height: 14),
-            child,
-          ],
+          ),
         ),
       ),
     );
