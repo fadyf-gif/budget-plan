@@ -196,6 +196,45 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
   final result = <Recommendation>[];
   final core = p.spending.coreCents;
 
+  // Money a family with young children is probably already receiving, that
+  // the plan would otherwise be blind to.
+  final ccb = p.ccbEstimate;
+  if (ccb != null && ccb.annualCents > 0 && p.ccbRecordedAnnualCents == 0) {
+    result.add(Recommendation(
+      id: 'ccb-unrecorded',
+      severity: Severity.important,
+      title: 'Record your Canada Child Benefit',
+      why: 'You have ${ccb.children} '
+          '${ccb.children == 1 ? 'child' : 'children'} under 18 recorded but '
+          'no child benefit, so every figure in this plan is short by '
+          'whatever CRA actually pays you.',
+      when: 'Next time you have your CRA notice to hand.',
+      amountCents: ccb.monthlyCents,
+      amountNote: 'a month, estimated',
+      impact: 'About ${_money(ccb.annualCents)} a year, tax free, that your '
+          'cash flow and savings plans are not counting.',
+      ifNot: 'Surplus, goal funding and retirement saving all look smaller '
+          'than they are.',
+      principle: 'Plan with the money you actually receive.',
+      calculation: [
+        'Maximum for your children: ${_money(ccb.maximumCents)} a year',
+        if (ccb.reductionCents > 0)
+          'Less ${_money(ccb.reductionCents)} for family net income',
+        'Estimated: ${_money(ccb.annualCents)} a year',
+      ],
+      assumptions: ccb.notes,
+      limitations: const [
+        'An estimate from your records, not a figure from CRA. Enter the '
+            'amount on your benefit notice instead of relying on it.',
+      ],
+      missing: p.familyNetIncomeCents == null
+          ? const ['Family net income, which decides how much is paid']
+          : const [],
+      confidence:
+          p.familyNetIncomeCents == null ? Confidence.low : Confidence.medium,
+    ));
+  }
+
   if (plan != null && plan.shortfallCents > 0) {
     result.add(Recommendation(
       id: 'shortfall',

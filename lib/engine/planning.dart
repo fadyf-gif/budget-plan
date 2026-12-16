@@ -8,6 +8,7 @@ import '../core/money.dart';
 import '../data/models.dart';
 import 'allocation.dart';
 import 'assumptions.dart';
+import 'benefits.dart';
 import 'household.dart';
 import 'mortgage.dart';
 import 'portfolio.dart';
@@ -111,6 +112,29 @@ class Planning {
   late final RetirementInput? retirement;
   late final bool spendingTargetEstimated;
   late final RiskProfile risk;
+
+  /// The Canada Child Benefit the household would receive on the records
+  /// they have entered, or null when no child under 18 is recorded. An
+  /// estimate, never a promise: see [estimateCcb].
+  late final CcbEstimate? ccbEstimate = _ccb();
+
+  /// The benefit the household has actually recorded, from their CRA notice.
+  late final int ccbRecordedAnnualCents = data.incomes
+      .where((i) => i.type == IncomeType.ccb && i.activeOn(today))
+      .fold(0, (sum, i) => sum + i.annual);
+
+  CcbEstimate? _ccb() {
+    final ages = <BenefitChild>[];
+    for (final m in data.children) {
+      final born = m.birthYear;
+      if (born == null) continue;
+      final age = year - born;
+      if (age >= 0 && age < 18) ages.add(BenefitChild(age: age));
+    }
+    if (ages.isEmpty) return null;
+    return estimateCcb(
+        children: ages, afniCents: familyNetIncomeCents ?? 0);
+  }
 
   late final RetirementResult? projection =
       retirement == null ? null : projectRetirement(retirement!);
