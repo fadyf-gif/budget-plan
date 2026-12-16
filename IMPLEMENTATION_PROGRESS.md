@@ -288,3 +288,19 @@ Not verified or not done: see the limitations in docs/TAX_SOURCES.md. No manual 
 - **Two-person retirement.** New `engine/couple.dart`: each person has their own RRSP, TFSA, non-registered account, CPP and start age, OAS and start age, workplace pension, pay, retirement age and age at death. Tax and OAS recovery are per person. Survivors inherit accounts tax-free; spending drops to an editable share; a workplace pension continues at an editable share. Pension splitting is optional and chosen by lowest combined tax. The Tax planning view now uses it.
 - **Stress tests.** Added three bad years right after retiring, and living five years longer.
 - **Database security.** See `docs/DATA_SECURITY.md`. The working database is still not encrypted; Android system backup is now off.
+
+## Brief 8: financial accuracy, retirement modelling, security, onboarding
+
+Done:
+* Pension splitting limited to eligible income (workplace pension any age, RRIF from 65, never RRSP/CPP/OAS), 50 % cap, optional, best amount searched. Tests in `couple_test.dart`.
+* Spousal rollover and survivor assumptions are explicit and editable (RRSP/RRIF, TFSA successor, non-registered), with a final-return tax line per person. See `docs/SURVIVOR_AND_SPLITTING.md`.
+* New `RRIF` account kind; RRIF conversion age per person.
+* Tax validation record: `docs/TAX_VALIDATION.md`.
+* Monte Carlo: optional volatility clustering and inflation variability (off by default in the engine so earlier results do not move; on/variable choices persisted by the panel), 5,000 runs in the panel, deterministic seed. Tests for clustering, tails, reproducibility.
+* Onboarding: ten steps with a Review step and saved progress; goals proposed from the profile (`goal_suggestions.dart`), saved only when the household acts, kept when they edit, and updated only while untouched. Schema v14 with upgrade test.
+* Data security assessment extended (`docs/DATA_SECURITY.md`).
+
+Not done, and why:
+* Database encryption at rest. It needs SQLCipher on Android and Windows and a tested migration; neither can be run here, so it was not attempted. The database is not encrypted by the app.
+* Age and pension credits, dividends, provinces other than Ontario, CPP survivor benefits.
+* No run on a device, emulator or Windows PC; screens are checked by layout and render tests only.
