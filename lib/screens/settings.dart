@@ -1,16 +1,118 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
 import '../engine/tax_tables.dart';
+import '../services/backup_crypto.dart';
 import '../ui/editors.dart';
 import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'reports.dart';
+
+
+/// Asks for a passphrase; with [confirmTwice] it must be typed twice.
+Future<String?> askPassphrase(BuildContext context,
+    {required String title, required String message, bool confirmTwice = false}) {
+  final first = TextEditingController();
+  final second = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (dialog) {
+      String? error;
+      return StatefulBuilder(
+        builder: (dialog, setState) => AlertDialog(
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(message),
+              const SizedBox(height: 12),
+              TextField(
+                controller: first,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Passphrase'),
+              ),
+              if (confirmTwice)
+                TextField(
+                  controller: second,
+                  obscureText: true,
+                  decoration:
+                      const InputDecoration(labelText: 'Type it again'),
+                ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(error!,
+                      style:
+                          TextStyle(color: Theme.of(dialog).colorScheme.error)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (confirmTwice && first.text.length < minPassphraseLength) {
+                  setState(() => error =
+                      'Use at least $minPassphraseLength characters.');
+                } else if (confirmTwice && first.text != second.text) {
+                  setState(() => error = 'The two entries differ.');
+                } else if (first.text.isEmpty) {
+                  setState(() => error = 'Enter the passphrase.');
+                } else {
+                  Navigator.pop(dialog, first.text);
+                }
+              },
+              child: const Text('Continue'),
+            ),
+          ],
+        ),
+      );
+    },
+  ).whenComplete(() {
+    first.dispose();
+    second.dispose();
+  });
+}
+
+class _SealJob {
+  const _SealJob(this.text, this.passphrase, this.open);
+  final String text;
+  final String passphrase;
+  final bool open;
+}
+
+String _seal(_SealJob job) => job.open
+    ? decryptBackup(job.text, job.passphrase)
+    : encryptBackup(job.text, job.passphrase);
+
+/// Saves a passphrase-protected backup.
+Future<void> saveEncryptedBackup(BuildContext context) async {
+  final store = AppScope.store(context);
+  final pass = await askPassphrase(context,
+      title: 'Protect this backup',
+      message:
+          'The backup is encrypted with this passphrase. It is not stored anywhere, so if you forget it the backup cannot be opened.',
+      confirmTwice: true);
+  if (pass == null || !context.mounted) return;
+  toast(context, 'Encrypting…');
+  final sealed =
+      await compute(_seal, _SealJob(await store.exportBackup(), pass, false));
+  if (!context.mounted) return;
+  await saveFile(
+      context,
+      'financial-planner-backup-${isoDate(store.today)}-encrypted.json',
+      () async => Uint8List.fromList(utf8.encode(sealed)));
+}
 
 Future<void> restoreFromFile(BuildContext context) async {
   final store = AppScope.store(context);
@@ -24,10 +126,23 @@ Future<void> restoreFromFile(BuildContext context) async {
       action: 'Restore');
   if (!ok) return;
   try {
-    await store.restoreBackup(utf8.decode(bytes));
+    var text = utf8.decode(bytes);
+    if (isEncryptedBackup(text)) {
+      final pass = await askPassphrase(context,
+          title: 'Open the encrypted backup',
+          message: 'Enter the passphrase used when the backup was made.');
+      if (pass == null || !context.mounted) return;
+      toast(context, 'Decrypting…');
+      text = await compute(_seal, _SealJob(text, pass, true));
+    }
+    await store.restoreBackup(text);
     if (context.mounted) toast(context, 'Backup restored');
   } catch (e) {
-    final reason = e is FormatException ? e.message : 'The file is damaged.';
+    final reason = e is FormatException
+        ? e.message
+        : e is WrongPassphraseException
+            ? e.message
+            : 'The file is damaged.';
     if (context.mounted) {
       toast(context, 'Nothing was changed. $reason');
     }
@@ -91,7 +206,7 @@ class SettingsPage extends StatelessWidget {
             Panel(
               title: 'Backup and export',
               note:
-                  'Data stays on this device. A backup file holds everything, unencrypted, so keep it somewhere private.',
+                  'Data stays on this device. A plain backup holds everything unencrypted, so keep it somewhere private, or choose an encrypted backup protected by a passphrase. The working database on this device is not encrypted.',
               child: Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -104,6 +219,11 @@ class SettingsPage extends StatelessWidget {
                             utf8.encode(await store.exportBackup()))),
                     icon: const Icon(Icons.save_alt),
                     label: const Text('Back up'),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => saveEncryptedBackup(context),
+                    icon: const Icon(Icons.enhanced_encryption_outlined),
+                    label: const Text('Encrypted backup'),
                   ),
                   OutlinedButton.icon(
                     onPressed: () => restoreFromFile(context),
