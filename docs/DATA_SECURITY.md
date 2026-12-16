@@ -31,3 +31,22 @@ What would make it safe to add later:
 
 Until then: use a device lock or BitLocker/full-disk encryption, keep the
 passcode on, and store backups encrypted.
+
+## Where the database lives, by platform
+
+* **Android**: the app's private storage. The operating system encrypts that
+  area with file-based encryption when a screen lock is set; other apps cannot
+  read it without root. Android system backup is off.
+* **Windows**: the file is in the user's Documents folder
+  (`getApplicationDocumentsDirectory`). It is plain SQLite there, and if
+  Documents is synced (for example by OneDrive) a plain copy may also exist in
+  the cloud. Turn on BitLocker and check the sync setting. The location was not
+  moved in this release because moving a live database without testing on a
+  Windows machine risks household data.
+
+## Strongest defensible position today
+
+The working database is **not encrypted by the app**. Protection comes from
+device lock plus operating-system or disk encryption, the app passcode (UI only),
+disabled Android backup, and passphrase-encrypted backups for anything that
+leaves the device. Do not describe the app as having an encrypted database.
