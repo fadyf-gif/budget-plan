@@ -142,3 +142,55 @@ lifts are switched off.
   the fill under the first chart series.
 * No calculation, database, encryption or backup file was touched. The
   redesign changed eight files, all of them screens, shared widgets or theme.
+
+---
+
+# Ivory — the default identity
+
+The palette the household asked for, taken from their reference and applied
+exactly. **Meridian is kept as a second theme** and is still selectable, along
+with Sage, Midnight and Sand; nobody's chosen palette changed.
+
+| Role | Hex | Where it is used |
+|---|---|---|
+| Primary canvas | `#F6F3EC` | The workspace behind everything. Warm ivory rather than white. |
+| Primary anchor | `#14263D` | Structure: primary buttons, headings, the deep callout card, navigation contrast. |
+| Secondary neutral | `#292D32` | Body text and financial figures. Never pure black. |
+| Supporting divider | `#D9D8D1` | Hairline separators, card strokes, progress tracks. |
+| Accent / progress | `#426B59` | Strictly positive: progress bars, gains, goal completion, status dots. |
+| Card surface | `#FFFFFF` | Cards, with a 1px `#D9D8D1` stroke. |
+| Nested tint | `#F0EDE4`-equivalent wash | Behind the dashboard introduction only. |
+| Small metadata | `#5A5D62` | Eyebrow labels and secondary notes. |
+
+Dark mode keeps the same identity: ivory text on navy paper (`#101922`
+canvas, `#17222E` cards, `#F2EEE4` headings), with the green held back for
+what is going well.
+
+**Corners** are 5px — the minimal radius the reference asks for, carried
+through cards, buttons, inputs and chips by one token (`AppColors.radius`),
+so a palette decides its own geometry.
+
+**Headings are set in a serif** and figures are not: a number belongs in the
+sans, where digits line up in columns. No font file is shipped, so the theme
+names `Georgia` with fallbacks to Noto Serif, Liberation Serif and Times New
+Roman — Windows uses Georgia, Android uses Noto Serif. The exact face
+therefore differs by platform; what carries across is that headings are
+serif. Tests register a real serif so layout is measured against true
+metrics rather than placeholder ones.
+
+**Chart series** are Ivory's own, not borrowed from the accent: navy
+`#14263D`, forest `#426B59`, bronze `#8C6D46`, slate `#6E8CA6`, then four
+quieter companions. The first four are at least 31 ΔE apart and each holds
+at least 3.5:1 against a card.
+
+## Launcher icon
+
+A green dollar sign on a brushed navy plate: a diagonal gradient from
+`#27405C` through `#182C45` to `#0E1B2B`, a soft band of light across it, and
+a hairline rim at 10% white so the plate reads as metal. The mark is a
+vertical gradient from `#6FAE8C` to `#4E8A6E` — the palette green lightened
+enough to hold 4.5:1 against the navy, which `#426B59` itself would not.
+
+Built from `assets/branding/icon.svg` by `python3 tool/make_icons.py` into
+the Windows `.ico`, the app PNG and every Android density, including the
+adaptive foreground (the mark alone, on a `#14263D` background).
