@@ -197,6 +197,40 @@ schedules confirm real receipts only; planning still uses Incomes. No widget tes
 store are tested; the integration test covers the schedule form). CRA's page gives the deferral window as 2022 to 2028 in
 its text but 2026 in one example; verify with your CRA statement and use the override.
 
+## Brief 5: comprehensive planning suite (branch redesign/planning-suite, from redesign/recurring)
+
+Audit against the eight areas. Already built: financial management, recurring transactions, HBP, mortgage and debt
+analysis, CPP/OAS/RRSP/TFSA/RESP/FHSA, OAS recovery tax, retirement stress tests, ranked recommendations with working,
+backup/restore, PIN lock, CSV/PDF export. Genuine gaps, in build order:
+
+| Stage | Gap | State |
+|---|---|---|
+| A | Monte Carlo retirement simulation (sequence risk, success rate, spending for a target success rate) | Done |
+| B | Investment risk analytics: volatility, drawdown, fee drag, imported return history | |
+| C | Tax: capital gains and non-registered tax, RRIF minimums, withdrawal order, other provinces | |
+| D | Insurance gap analysis (income replacement) and estate estimate | |
+| E | Recommendation action tracking | |
+| F | Encrypted backups | |
+| G | Plain-language interpretation of results and a full planning report | |
+
+There is no local Flutter or pub.dev access; CI is the test oracle, as in earlier briefs.
+
+### Stage A results
+
+`lib/engine/monte_carlo.dart` (new), `lib/engine/retirement.dart` (optional per-year return path and tax hook; the
+deterministic path is unchanged and its existing tests still pass), `lib/screens/advisor/monte_carlo_panel.dart` (new,
+runs in an isolate), `test/monte_carlo_test.dart` (new, 11 tests). CI run 49826347306: analyze clean, all tests,
+Windows build passed.
+
+Model: lognormal yearly returns whose median growth is the planning return, independent between years, fixed inflation,
+volatility 15% (equity) and 5% (fixed income), correlation 20%, all editable constants in `monte_carlo.dart` and not
+published forecasts. 3,000 runs, seeded. The same random numbers are reused across spending levels, so success always
+falls as spending rises. Retirement tax inside the simulation uses a $250-grid interpolation of the exact payroll tax
+(tested within $10).
+
+Limits: no fat tails or clustered bad years, so tail results are optimistic; inflation is not random; no survivor,
+longevity or health-cost risk. Screens checked by layout tests only.
+
 ## Sessions
 
 ### 2026-12-13
