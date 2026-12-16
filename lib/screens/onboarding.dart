@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../engine/goal_suggestions.dart';
 import '../engine/planning.dart';
 import '../data/models.dart';
 import '../ui/adviser_editors.dart';
@@ -86,11 +87,19 @@ class _OnboardingState extends State<Onboarding> {
     final p = Planning(store.data, store.today);
     final data = store.data;
     final adults = data.members.where((m) => m.role != MemberRole.dependant);
+    final decided = {
+      for (final g in data.allGoals)
+        if (g.suggestionKey != null &&
+            (g.suggestionState == 'active' || g.suggestionState == 'dismissed'))
+          g.suggestionKey
+    };
+    final openProposals =
+        suggestGoals(p).where((s) => !decided.contains(s.key)).toList();
     final lines = <String>[
       '${data.members.length} ${data.members.length == 1 ? 'person' : 'people'}: ${adults.length} ${adults.length == 1 ? 'adult' : 'adults'}, ${data.members.length - adults.length} dependant ${data.members.length - adults.length == 1 ? 'child' : 'children'}.',
       '${data.incomes.length} ${data.incomes.length == 1 ? 'income' : 'incomes'}, ${data.openAccounts.length} ${data.openAccounts.length == 1 ? 'account' : 'accounts'} and debts, ${data.recurring.length} regular ${data.recurring.length == 1 ? 'bill' : 'bills'}.',
       '${p.mortgages.length} ${p.mortgages.length == 1 ? 'mortgage' : 'mortgages'}.',
-      '${data.goals.length} active ${data.goals.length == 1 ? 'goal' : 'goals'}, ${data.proposedGoals.length} still proposed.',
+      '${data.goals.length} active ${data.goals.length == 1 ? 'goal' : 'goals'}, ${openProposals.length} suggested ${openProposals.length == 1 ? 'goal' : 'goals'} waiting for your decision.',
     ];
     return [
       Panel(

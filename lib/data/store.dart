@@ -170,58 +170,35 @@ class Store extends ChangeNotifier {
     return id;
   }
 
-  /// Brings the proposed goals in line with the records. Safe to run any
-  /// number of times: a goal is created once per key, a goal the household
-  /// has edited is never touched, a dismissed one is not proposed again, and
-  /// one that no longer applies is archived only if it is still untouched.
-  /// Returns how many goals were added or changed.
+  /// Keeps goals the household has already adopted in line with the records.
+  /// Nothing is created here: a suggestion becomes a record only when the
+  /// household acts on it (see [adoptSuggestion]). A goal the household has
+  /// edited is never touched, a dismissed one is left alone, and one that no
+  /// longer applies is archived only if it is still untouched. Safe to run
+  /// any number of times. Returns how many goals changed.
   Future<int> syncSuggestedGoals() async {
-    final wanted = suggestGoals(Planning(data, today));
-    final existing = {
-      for (final g in data.allGoals)
-        if (g.suggestionKey != null) g.suggestionKey!: g
+    final wanted = {
+      for (final s in suggestGoals(Planning(data, today))) s.key: s
     };
     var changes = 0;
     await _db.transaction((tx) async {
-      for (final s in wanted) {
-        final g = existing[s.key];
-        final values = <String, Object?>{
-          'name': s.name,
-          'kind': s.longTerm ? 'long' : 'short',
-          'category': s.category,
-          'target_cents': s.targetCents,
-          'saved_cents': s.savedCents,
-          'planned_cents': s.plannedMonthlyCents,
-          'target_date': s.targetDate == null ? null : isoDate(s.targetDate!),
-          'priority': s.priority,
-          'notes': s.notes,
-          'linked_account_id': s.linkedAccountId,
-          'linked_member_id': s.linkedMemberId,
-        };
-        if (g == null) {
-          await _write(tx, 'goals', {
-            ...values,
-            'frequency': 'monthly',
-            'suggestion_key': s.key,
-            'suggestion_state': 'suggested',
-            'customized': 0,
-          });
-          changes++;
-        } else if (!g.customized && g.suggestionState != 'dismissed') {
-          if (_differs(g.row, values)) {
+      for (final g in data.allGoals) {
+        final key = g.suggestionKey;
+        if (key == null || g.customized || g.suggestionState == 'dismissed') {
+          continue;
+        }
+        final s = wanted[key];
+        if (s == null) {
+          if (!g.archived) {
+            await _write(tx, 'goals', {'id': g.id, 'archived': 1});
+            changes++;
+          }
+        } else {
+          final values = _goalValues(s);
+          if (_differs(g.row, values) || g.archived) {
             await _write(tx, 'goals', {'id': g.id, ...values, 'archived': 0});
             changes++;
           }
-        }
-      }
-      final keys = {for (final s in wanted) s.key};
-      for (final g in existing.values) {
-        if (!keys.contains(g.suggestionKey) &&
-            !g.customized &&
-            !g.archived &&
-            g.suggestionState != 'dismissed') {
-          await _write(tx, 'goals', {'id': g.id, 'archived': 1});
-          changes++;
         }
       }
     });
@@ -229,19 +206,48 @@ class Store extends ChangeNotifier {
     return changes;
   }
 
+  Map<String, Object?> _goalValues(GoalSuggestion s) => {
+        'name': s.name,
+        'kind': s.longTerm ? 'long' : 'short',
+        'category': s.category,
+        'target_cents': s.targetCents,
+        'saved_cents': s.savedCents,
+        'planned_cents': s.plannedMonthlyCents,
+        'target_date': s.targetDate == null ? null : isoDate(s.targetDate!),
+        'priority': s.priority,
+        'notes': s.notes,
+        'linked_account_id': s.linkedAccountId,
+        'linked_member_id': s.linkedMemberId,
+      };
+
+  /// Records the household's decision about a suggestion (suggested,
+  /// active, postponed or dismissed), creating the goal on first use and
+  /// never twice. Returns the goal's id.
+  Future<int> adoptSuggestion(GoalSuggestion s, String state) async {
+    final existing =
+        data.allGoals.where((g) => g.suggestionKey == s.key).firstOrNull;
+    final id = await _db.transaction((tx) async {
+      if (existing != null) {
+        return _write(tx, 'goals',
+            {'id': existing.id, 'suggestion_state': state});
+      }
+      return _write(tx, 'goals', {
+        ..._goalValues(s),
+        'frequency': 'monthly',
+        'suggestion_key': s.key,
+        'suggestion_state': state,
+        'customized': 0,
+      });
+    });
+    await reload();
+    return id;
+  }
+
   bool _differs(DbRow row, Map<String, Object?> values) {
     for (final e in values.entries) {
       if (row[e.key] != e.value) return true;
     }
     return false;
-  }
-
-  /// Accept, postpone or dismiss a proposed goal. This is the household's
-  /// decision, not an edit, so the goal stays eligible for updates.
-  Future<void> setSuggestionState(int goalId, String state) async {
-    await _db.transaction(
-        (tx) => _write(tx, 'goals', {'id': goalId, 'suggestion_state': state}));
-    await reload();
   }
 
   /// Inserts when [values] has no id, otherwise updates that record.

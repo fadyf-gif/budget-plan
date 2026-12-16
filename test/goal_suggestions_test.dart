@@ -62,36 +62,42 @@ void main() {
     expect(list.any((g) => g.key.startsWith('resp-')), isFalse);
   });
 
-  test('syncing twice creates no duplicates and nothing is active yet',
-      () async {
+  GoalSuggestion find(Store s, String prefix) =>
+      suggestions(s).firstWhere((g) => g.key.startsWith(prefix));
+
+  test('nothing is saved until the household acts, and never twice', () async {
     final s = await couple();
     addTearDown(s.close);
-    final first = await s.syncSuggestedGoals();
-    expect(first, greaterThan(0));
-    final count = s.data.allGoals.length;
     expect(await s.syncSuggestedGoals(), 0);
-    expect(s.data.allGoals.length, count);
-    // Proposed goals do not count in plans until accepted.
+    expect(s.data.allGoals.where((g) => g.suggestionKey != null), isEmpty);
+    final m = find(s, 'mortgage-');
+    final id1 = await s.adoptSuggestion(m, 'active');
+    final id2 = await s.adoptSuggestion(m, 'active');
+    expect(id2, id1);
+    expect(s.data.allGoals.where((g) => g.suggestionKey == m.key), hasLength(1));
+    expect(s.data.goals.map((g) => g.suggestionKey), contains(m.key));
+  });
+
+  test('a suggested or postponed goal does not count in plans', () async {
+    final s = await couple();
+    addTearDown(s.close);
+    final r = find(s, 'resp-');
+    await s.adoptSuggestion(r, 'postponed');
     expect(s.data.goals.where((g) => g.suggestionKey != null), isEmpty);
-    expect(s.data.proposedGoals, isNotEmpty);
-    final key = suggestions(s).first.key;
-    await s.setSuggestionState(byKey(s, key)!.id, 'active');
-    expect(s.data.goals.map((g) => g.suggestionKey), contains(key));
+    expect(s.data.proposedGoals.single.suggestionKey, r.key);
   });
 
   test('an edited goal is never overwritten by a later update', () async {
     final s = await couple();
     addTearDown(s.close);
-    await s.syncSuggestedGoals();
-    final key = suggestions(s).firstWhere((g) => g.key.startsWith('mortgage-')).key;
-    final goal = byKey(s, key)!;
-    await s.save('goals', {'id': goal.id, 'target_cents': 1234500, 'name': 'My payoff'});
-    expect(byKey(s, key)!.customized, isTrue);
-    // The mortgage balance changes; the household's edits stay.
+    final m = find(s, 'mortgage-');
+    final id = await s.adoptSuggestion(m, 'active');
+    await s.save('goals', {'id': id, 'target_cents': 1234500, 'name': 'My payoff'});
+    expect(byKey(s, m.key)!.customized, isTrue);
     final account = s.data.accounts.firstWhere((a) => a.name == 'Mortgage');
     await s.save('accounts', {'id': account.id, 'opening_cents': 30000000});
     await s.syncSuggestedGoals();
-    final after = byKey(s, key)!;
+    final after = byKey(s, m.key)!;
     expect(after.name, 'My payoff');
     expect(after.targetCents, 1234500);
   });
@@ -99,38 +105,47 @@ void main() {
   test('an untouched goal follows the records', () async {
     final s = await couple();
     addTearDown(s.close);
-    await s.syncSuggestedGoals();
-    final key = suggestions(s).firstWhere((g) => g.key.startsWith('mortgage-')).key;
-    final before = byKey(s, key)!.targetCents;
+    final m = find(s, 'mortgage-');
+    await s.adoptSuggestion(m, 'active');
+    final before = byKey(s, m.key)!.targetCents;
     final account = s.data.accounts.firstWhere((a) => a.name == 'Mortgage');
     await s.save('accounts', {'id': account.id, 'opening_cents': 30000000});
-    await s.syncSuggestedGoals();
-    expect(byKey(s, key)!.targetCents, lessThan(before));
+    expect(await s.syncSuggestedGoals(), greaterThan(0));
+    expect(byKey(s, m.key)!.targetCents, lessThan(before));
   });
 
-  test('a removed suggestion is not proposed again, and can be restored',
-      () async {
+  test('a removed suggestion stays removed and can be restored', () async {
     final s = await couple();
     addTearDown(s.close);
+    final r = find(s, 'resp-');
+    await s.adoptSuggestion(r, 'dismissed');
     await s.syncSuggestedGoals();
-    final robin = s.data.members.firstWhere((m) => m.name == 'Robin');
-    final goal = byKey(s, 'resp-${robin.id}')!;
-    await s.setSuggestionState(goal.id, 'dismissed');
-    await s.syncSuggestedGoals();
-    expect(byKey(s, 'resp-${robin.id}')!.suggestionState, 'dismissed');
-    expect(s.data.proposedGoals.any((g) => g.id == goal.id), isFalse);
-    await s.setSuggestionState(goal.id, 'suggested');
-    expect(s.data.proposedGoals.any((g) => g.id == goal.id), isTrue);
+    expect(byKey(s, r.key)!.suggestionState, 'dismissed');
+    expect(s.data.proposedGoals, isEmpty);
+    await s.adoptSuggestion(r, 'suggested');
+    expect(byKey(s, r.key)!.suggestionState, 'suggested');
+    expect(s.data.allGoals.where((g) => g.suggestionKey == r.key), hasLength(1));
   });
 
   test('priority can be changed and is kept', () async {
     final s = await couple();
     addTearDown(s.close);
+    final g = suggestions(s).last;
+    final id = await s.adoptSuggestion(g, 'active');
+    await s.save('goals', {'id': id, 'priority': 1});
     await s.syncSuggestedGoals();
-    final g = s.data.proposedGoals.last;
-    await s.save('goals', {'id': g.id, 'priority': 1});
+    expect(s.data.allGoals.firstWhere((x) => x.id == id).priority, 1);
+  });
+
+  test('a goal that no longer applies is archived only if untouched', () async {
+    final s = await couple();
+    addTearDown(s.close);
+    final m = find(s, 'mortgage-');
+    final id = await s.adoptSuggestion(m, 'active');
+    final account = s.data.accounts.firstWhere((a) => a.name == 'Mortgage');
+    await s.save('accounts', {'id': account.id, 'opening_cents': 0});
     await s.syncSuggestedGoals();
-    expect(s.data.allGoals.firstWhere((x) => x.id == g.id).priority, 1);
+    expect(s.data.allGoals.firstWhere((g) => g.id == id).archived, isTrue);
   });
 
   test('high-interest debt is first and blocks registered-room goals', () async {
@@ -152,7 +167,7 @@ void main() {
   test('goals survive a backup and restore', () async {
     final s = await couple();
     addTearDown(s.close);
-    await s.syncSuggestedGoals();
+    await s.adoptSuggestion(suggestions(s).first, 'active');
     final keys = s.data.allGoals.map((g) => g.suggestionKey).toSet();
     final text = await s.exportBackup();
     await s.restoreBackup(text);

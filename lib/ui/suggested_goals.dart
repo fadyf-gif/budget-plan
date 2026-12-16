@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
+import '../engine/goal_suggestions.dart';
+import '../engine/planning.dart';
 import 'editors.dart';
 import 'scope.dart';
 import 'widgets.dart';
@@ -34,17 +36,31 @@ class _SuggestedGoalsPanelState extends State<SuggestedGoalsPanel> {
   Widget build(BuildContext context) {
     final store = AppScope.store(context);
     final data = store.data;
-    final proposed = [...data.proposedGoals]
-      ..sort((a, b) => a.priority.compareTo(b.priority));
-    final dismissed = data.allGoals
-        .where((g) => g.suggestionState == 'dismissed' && !g.archived)
-        .toList();
-    if (proposed.isEmpty && dismissed.isEmpty) return const SizedBox.shrink();
+    final live = suggestGoals(Planning(data, store.today));
+    final rows = {
+      for (final g in data.allGoals)
+        if (g.suggestionKey != null) g.suggestionKey!: g
+    };
+    // Open suggestions: not yet decided, or postponed.
+    final open = <(GoalSuggestion, Goal?)>[
+      for (final s in live)
+        if (rows[s.key] == null ||
+            rows[s.key]!.suggestionState == 'suggested' ||
+            rows[s.key]!.suggestionState == 'postponed')
+          (s, rows[s.key]),
+    ]..sort((a, b) => (a.$2?.priority ?? a.$1.priority)
+        .compareTo(b.$2?.priority ?? b.$1.priority));
+    final dismissed = [
+      for (final s in live)
+        if (rows[s.key]?.suggestionState == 'dismissed') (s, rows[s.key]!),
+    ];
+    if (open.isEmpty && dismissed.isEmpty) return const SizedBox.shrink();
 
-    Future<void> move(Goal g, int by) => store.save('goals', {
-          'id': g.id,
-          'priority': (g.priority + by).clamp(1, 5),
-        });
+    Future<void> move(GoalSuggestion s, Goal? g, int by) async {
+      final id = g?.id ?? await store.adoptSuggestion(s, 'suggested');
+      final current = (g?.priority ?? s.priority) + by;
+      await store.save('goals', {'id': id, 'priority': current.clamp(1, 5)});
+    }
 
     return Panel(
       title: 'Suggested goals',
@@ -53,7 +69,7 @@ class _SuggestedGoalsPanelState extends State<SuggestedGoalsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final g in proposed)
+          for (final (s, g) in open)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(
@@ -61,52 +77,61 @@ class _SuggestedGoalsPanelState extends State<SuggestedGoalsPanel> {
                 children: [
                   Row(children: [
                     Expanded(
-                      child: Text(g.name,
+                      child: Text(g?.name ?? s.name,
                           style: context.text.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w700)),
                     ),
                     Chip(
-                      label: Text(g.suggestionState == 'postponed'
+                      label: Text(g?.suggestionState == 'postponed'
                           ? 'Postponed'
-                          : 'Priority ${g.priority}'),
+                          : 'Priority ${g?.priority ?? s.priority}'),
                       visualDensity: VisualDensity.compact,
                     ),
                   ]),
                   Text(
-                      'Target ${money(g.targetCents)}, saved ${money(g.savedCents)}'
-                      '${g.plannedCents != null && g.plannedCents! > 0 ? ', planned ${money(g.plannedCents!)} a month' : ''}',
+                      'Target ${money(g?.targetCents ?? s.targetCents)}, saved ${money(g?.savedCents ?? s.savedCents)}'
+                      '${(g?.plannedCents ?? s.plannedMonthlyCents ?? 0) > 0 ? ', planned ${money(g?.plannedCents ?? s.plannedMonthlyCents!)} a month' : ''}',
                       style: context.text.bodyMedium),
                   const SizedBox(height: 2),
-                  Text(g.notes, style: context.text.bodySmall),
+                  Text(s.notes, style: context.text.bodySmall),
                   const SizedBox(height: 6),
                   Wrap(spacing: 8, runSpacing: 4, children: [
                     FilledButton(
-                        onPressed: () =>
-                            store.setSuggestionState(g.id, 'active'),
+                        onPressed: () => store.adoptSuggestion(s, 'active'),
                         child: const Text('Accept')),
                     OutlinedButton(
-                        onPressed: () => editGoal(context, goal: g),
+                        onPressed: () async {
+                          final id = g?.id ??
+                              await store.adoptSuggestion(s, 'suggested');
+                          if (!context.mounted) return;
+                          final goal = store.data.allGoals
+                              .firstWhere((x) => x.id == id);
+                          await editGoal(context, goal: goal);
+                        },
                         child: const Text('Edit')),
                     OutlinedButton(
-                        onPressed: () => store.setSuggestionState(
-                            g.id,
-                            g.suggestionState == 'postponed'
+                        onPressed: () => store.adoptSuggestion(
+                            s,
+                            g?.suggestionState == 'postponed'
                                 ? 'suggested'
                                 : 'postponed'),
-                        child: Text(g.suggestionState == 'postponed'
+                        child: Text(g?.suggestionState == 'postponed'
                             ? 'Bring back'
                             : 'Postpone')),
                     TextButton(
-                        onPressed: () =>
-                            store.setSuggestionState(g.id, 'dismissed'),
+                        onPressed: () => store.adoptSuggestion(s, 'dismissed'),
                         child: const Text('Remove')),
                     IconButton(
                         tooltip: 'More important',
-                        onPressed: g.priority > 1 ? () => move(g, -1) : null,
+                        onPressed: (g?.priority ?? s.priority) > 1
+                            ? () => move(s, g, -1)
+                            : null,
                         icon: const Icon(Icons.arrow_upward)),
                     IconButton(
                         tooltip: 'Less important',
-                        onPressed: g.priority < 5 ? () => move(g, 1) : null,
+                        onPressed: (g?.priority ?? s.priority) < 5
+                            ? () => move(s, g, 1)
+                            : null,
                         icon: const Icon(Icons.arrow_downward)),
                   ]),
                 ],
@@ -117,13 +142,12 @@ class _SuggestedGoalsPanelState extends State<SuggestedGoalsPanel> {
               tilePadding: EdgeInsets.zero,
               title: Text('Removed suggestions (${dismissed.length})'),
               children: [
-                for (final g in dismissed)
+                for (final (s, g) in dismissed)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(g.name),
                     trailing: TextButton(
-                        onPressed: () =>
-                            store.setSuggestionState(g.id, 'suggested'),
+                        onPressed: () => store.adoptSuggestion(s, 'suggested'),
                         child: const Text('Restore')),
                   ),
               ],
