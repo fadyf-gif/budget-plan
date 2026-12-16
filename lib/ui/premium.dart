@@ -10,7 +10,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../core/money.dart';
 import 'motion.dart';
 import 'theme.dart';
 import 'widgets.dart';
