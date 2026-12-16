@@ -127,7 +127,7 @@ class _TaxPlanViewState extends State<TaxPlanView> {
     var nonReg = 0;
     for (final a in p.data.openAccounts) {
       final b = math.max(0, p.data.balanceOf(a));
-      if (a.kind == AccountKind.rrsp) rrsp += b;
+      if (a.kind == AccountKind.rrsp || a.kind == AccountKind.rrif) rrsp += b;
       if (a.kind == AccountKind.tfsa) tfsa += b;
       if (a.kind == AccountKind.investment) nonReg += b;
     }
@@ -139,6 +139,9 @@ class _TaxPlanViewState extends State<TaxPlanView> {
     final survivorPct = p.data.intSetting('couple_survivor_pct') ?? 70;
     final pensionPct = p.data.intSetting('couple_pension_survivor_pct') ?? 60;
     final splitPension = (p.data.intSetting('couple_split') ?? 0) == 1;
+    final rollReg = (p.data.intSetting('couple_roll_registered') ?? 1) == 1;
+    final rollTfsa = (p.data.intSetting('couple_roll_tfsa') ?? 1) == 1;
+    final rollNonReg = (p.data.intSetting('couple_roll_nonreg') ?? 1) == 1;
     final people = input.people.take(2).toList();
     final owners = [
       for (final r in people)
@@ -164,7 +167,9 @@ class _TaxPlanViewState extends State<TaxPlanView> {
           final r = people[i];
           final nonRegHere = mine(i, (a) => a.kind == AccountKind.investment);
           final death = p.data.intSetting('couple_death_age_$i');
-          final startAge = r.age + ahead;
+          // Ages here are on January 1; the planner's age is the age reached
+          // in the year, so a birthday later in the year makes this one less.
+          final startAge = r.age + ahead - 1;
           return Spouse(
             name: r.name,
             age: startAge,
@@ -172,6 +177,9 @@ class _TaxPlanViewState extends State<TaxPlanView> {
             planToAge:
                 math.max(startAge + 1, death ?? input.planToAge),
             rrspCents: mine(i, (a) => a.kind == AccountKind.rrsp),
+            rrifCents: mine(i, (a) => a.kind == AccountKind.rrif),
+            rrifConversionAge:
+                p.data.intSetting('couple_rrif_age_$i') ?? 71,
             tfsaCents: mine(i, (a) => a.kind == AccountKind.tfsa),
             nonRegisteredCents: nonRegHere,
             nonRegisteredGainCents: nonRegHere * gainPct ~/ 100,
@@ -195,6 +203,9 @@ class _TaxPlanViewState extends State<TaxPlanView> {
       survivorSpendingPct: survivorPct,
       pensionSurvivorPct: pensionPct,
       splitPensionIncome: splitPension,
+      registeredRollsToSpouse: rollReg,
+      tfsaSuccessorSpouse: rollTfsa,
+      nonRegisteredRollsOver: rollNonReg,
     );
     final ranked = held == 0 ? const <CoupleOutcome>[] : compareCouple(plan);
 
@@ -250,6 +261,24 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     onSelected: (v) =>
                         store.setSetting('couple_split', v ? '1' : '0'),
                   ),
+                  FilterChip(
+                    label: const Text('RRSP/RRIF rolls to spouse'),
+                    selected: rollReg,
+                    onSelected: (v) =>
+                        store.setSetting('couple_roll_registered', v ? '1' : '0'),
+                  ),
+                  FilterChip(
+                    label: const Text('Spouse is TFSA successor holder'),
+                    selected: rollTfsa,
+                    onSelected: (v) =>
+                        store.setSetting('couple_roll_tfsa', v ? '1' : '0'),
+                  ),
+                  FilterChip(
+                    label: const Text('Non-registered rolls over at cost'),
+                    selected: rollNonReg,
+                    onSelected: (v) =>
+                        store.setSetting('couple_roll_nonreg', v ? '1' : '0'),
+                  ),
                   for (final pct in const [60, 70, 80, 100])
                     ChoiceChip(
                       label: Text('Survivor spends $pct%'),
@@ -292,8 +321,8 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     'Spending is ${money(plan.spendingCents ~/ 12)} a month after tax while everyone is alive'
                     '${spouses.length == 2 ? ' and $survivorPct% of that for the survivor (your choice, not a rule)' : ''}. '
                     'Each person is taxed on their own CPP, OAS, pension and withdrawals; accounts follow their owner and an account with no owner is shared equally. '
-                    'When one dies, their accounts pass to the other without tax, and the survivor keeps $pensionPct% of a workplace pension (check your plan). '
-                    'Pension splitting is ${splitPension ? 'on: up to half of eligible pension and RRIF income moves to the other spouse when it lowers the combined tax' : 'off'}. '
+                    'When one dies, ${rollReg ? 'the RRSP/RRIF passes to the other without tax (assumes they are named beneficiary or successor annuitant)' : 'the RRSP/RRIF is taxed on the final return and leaves the household'}, the TFSA ${rollTfsa ? 'passes to the spouse as successor holder' : 'goes to another beneficiary'}, non-registered investments ${rollNonReg ? 'pass at cost' : 'are deemed sold and taxed'} (the deceased\'s final-return tax is kept apart from the survivor\'s own tax), and the survivor keeps $pensionPct% of a workplace pension (check your plan). '
+                    'Pension splitting is ${splitPension ? 'on: up to half of eligible income moves to the other spouse when it lowers combined tax; eligible means a workplace pension at any age and RRIF payments from 65, never RRSP withdrawals, CPP or OAS, and both spouses must elect on their returns' : 'off'}. RRSPs convert to a RRIF at 71 (the latest allowed; change with couple_rrif_age_N). '
                     'Savings are scaled by one growth factor to the start year, so each person keeps their share; individual contribution plans are not tracked. '
                     'A ${rateText(real)} return after inflation and the ${result.retireYear} tax tables are used. CPP survivor benefits, age and pension credits are ignored, so tax is a little high. '
                     'A RRIF minimum is taken from age 71. "Left after tax" deducts the tax the last return would owe on the RRSP and gains. This is an estimate, not a guarantee.',

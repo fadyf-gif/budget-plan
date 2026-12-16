@@ -77,7 +77,10 @@ class _EstateViewState extends State<EstateView> {
     for (final (a, share, joint) in owned) {
       final passing = passingOf(a, joint: joint);
       final kind = switch (a.kind) {
-        AccountKind.rrsp || AccountKind.fhsa => EstateAssetKind.rrsp,
+        AccountKind.rrsp ||
+        AccountKind.rrif ||
+        AccountKind.fhsa =>
+          EstateAssetKind.rrsp,
         AccountKind.tfsa => EstateAssetKind.tfsa,
         AccountKind.investment => EstateAssetKind.nonRegistered,
         AccountKind.property => a.id == biggestProperty?.id

@@ -295,7 +295,7 @@ class Planning {
 
     for (final a in data.openAccounts.where(_isRetirement)) {
       final balance = math.max(0, data.balanceOf(a));
-      if (a.kind == AccountKind.rrsp) {
+      if (a.kind == AccountKind.rrsp || a.kind == AccountKind.rrif) {
         rrsp += balance;
         yearlyRrsp += a.annualContributionCents;
       } else {
@@ -426,6 +426,7 @@ class Planning {
 
 bool _isRetirement(Account a) =>
     a.kind == AccountKind.rrsp ||
+    a.kind == AccountKind.rrif ||
     a.kind == AccountKind.tfsa ||
     a.kind == AccountKind.fhsa ||
     a.kind == AccountKind.investment;

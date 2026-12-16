@@ -223,6 +223,7 @@ enum AccountKind {
   cash('Cash', false),
   tfsa('TFSA', false),
   rrsp('RRSP', false),
+  rrif('RRIF', false),
   resp('RESP', false),
   fhsa('FHSA', false),
   investment('Other investment', false),
@@ -241,7 +242,11 @@ enum AccountKind {
   final bool isLiability;
 
   bool get isRegistered =>
-      this == tfsa || this == rrsp || this == resp || this == fhsa;
+      this == tfsa ||
+      this == rrsp ||
+      this == rrif ||
+      this == resp ||
+      this == fhsa;
   bool get isInvestment => isRegistered || this == investment;
   bool get isCashLike => this == chequing || this == savings || this == cash;
 

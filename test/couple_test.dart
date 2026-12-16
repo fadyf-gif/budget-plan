@@ -4,6 +4,25 @@ import 'package:budget_plan/engine/couple.dart';
 import 'package:budget_plan/engine/tax_planning.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+extension on Spouse {
+  Spouse withRrifConversionAge(int a) => Spouse(
+        name: name,
+        age: age,
+        retireAge: retireAge,
+        planToAge: planToAge,
+        employmentCents: employmentCents,
+        rrspCents: rrspCents,
+        rrifCents: rrifCents,
+        rrifConversionAge: a,
+        tfsaCents: tfsaCents,
+        nonRegisteredCents: nonRegisteredCents,
+        nonRegisteredGainCents: nonRegisteredGainCents,
+        cppAnnualCents: cppAnnualCents,
+        oasAnnualCents: oasAnnualCents,
+        pensionAnnualCents: pensionAnnualCents,
+      );
+}
+
 Spouse person({
   String name = 'A',
   int age = 66,
@@ -48,6 +67,7 @@ CouplePlan plan(List<Spouse> people,
     );
 
 void main() {
+  rules();
   test('tax on one person matches the independent reference', () {
     // Pension 40,000 + CPP 12,000 + OAS 8,000 = 60,000, below the OAS
     // threshold. Reference tax on 60,000 other income: 941,724.
@@ -163,5 +183,129 @@ void main() {
     expect(
         () => simulateCouple(plan([person(rrsp: -1)]), WithdrawalStrategy.rrspFirst),
         throwsArgumentError);
+  });
+}
+
+void rules() {
+  // ---- Pension splitting eligibility (CRA T1032 / line 11600) ----
+  group('pension splitting eligibility', () {
+    CoupleYear first(List<Spouse> p, {bool split = true, int spending = 6000000}) =>
+        simulateCouple(plan(p, split: split, spending: spending),
+                WithdrawalStrategy.rrspFirst)
+            .years
+            .first;
+
+    test('RRSP withdrawals are never split, even after 65', () {
+      final y = first([
+        person(name: 'A', age: 68, planTo: 69, rrsp: 100000000),
+        person(name: 'B', age: 68, planTo: 69),
+      ]);
+      expect(y.rrspCents, greaterThan(0));
+      expect(y.movedBySplitCents, 0);
+    });
+
+    test('RRIF payments are split from 65', () {
+      final y = first([
+        person(name: 'A', age: 68, planTo: 69, rrsp: 100000000)
+            .withRrifConversionAge(65),
+        person(name: 'B', age: 68, planTo: 69),
+      ]);
+      expect(y.movedBySplitCents, greaterThan(0));
+      // At most half of what was withdrawn.
+      expect(y.movedBySplitCents, lessThanOrEqualTo(y.rrspCents ~/ 2));
+    });
+
+    test('RRIF payments under 65 are not split', () {
+      final y = first([
+        person(name: 'A', age: 58, planTo: 59, rrsp: 100000000)
+            .withRrifConversionAge(55),
+        person(name: 'B', age: 58, planTo: 59),
+      ]);
+      expect(y.rrspCents, greaterThan(0));
+      expect(y.movedBySplitCents, 0);
+    });
+
+    test('workplace pension is split at any age, never more than half', () {
+      final y = first([
+        person(name: 'A', age: 58, planTo: 59, retireAge: 55, pension: 6000000),
+        person(name: 'B', age: 58, planTo: 59),
+      ]);
+      expect(y.movedBySplitCents, greaterThan(0));
+      expect(y.movedBySplitCents, lessThanOrEqualTo(3000000));
+    });
+
+    test('CPP and OAS are never split', () {
+      final y = first([
+        person(name: 'A', age: 70, planTo: 71, cpp: 1500000, oas: 900000),
+        person(name: 'B', age: 70, planTo: 71),
+      ], spending: 1000000);
+      expect(y.movedBySplitCents, 0);
+    });
+
+    test('splitting is off unless chosen', () {
+      final y = first([
+        person(name: 'A', age: 68, planTo: 69, pension: 6000000),
+        person(name: 'B', age: 68, planTo: 69),
+      ], split: false);
+      expect(y.movedBySplitCents, 0);
+    });
+
+    test('the transfer never raises combined tax', () {
+      final people = [
+        person(name: 'A', age: 68, planTo: 69, pension: 6000000),
+        person(name: 'B', age: 68, planTo: 69, pension: 500000),
+      ];
+      final off = simulateCouple(plan(people), WithdrawalStrategy.rrspFirst);
+      final on = simulateCouple(plan(people, split: true), WithdrawalStrategy.rrspFirst);
+      expect(on.totalTaxCents, lessThanOrEqualTo(off.totalTaxCents));
+    });
+  });
+
+  // ---- Survivor and rollover assumptions ----
+  group('rollover assumptions', () {
+    List<Spouse> pair() => [
+          person(name: 'A', age: 70, planTo: 71, rrsp: 40000000, tfsa: 10000000, nonReg: 20000000, gain: 10000000),
+          person(name: 'B', age: 70, planTo: 75),
+        ];
+    CoupleOutcome run({bool reg = true, bool tfsa = true, bool nonReg = true}) =>
+        simulateCouple(
+            CouplePlan(
+              year: 2026,
+              people: pair(),
+              spendingCents: 1000000,
+              realReturnBps: 0,
+              registeredRollsToSpouse: reg,
+              tfsaSuccessorSpouse: tfsa,
+              nonRegisteredRollsOver: nonReg,
+            ),
+            WithdrawalStrategy.rrspFirst);
+
+    test('default rollover leaves no final-return tax', () {
+      final o = run();
+      expect(o.finalReturns, isEmpty);
+      expect(o.leftHouseholdCents, 0);
+    });
+
+    test('no spousal rollover taxes the registered balance on the final return', () {
+      final o = run(reg: false);
+      expect(o.finalReturns.single.name, 'A');
+      expect(o.finalReturns.single.taxableCents, greaterThan(30000000));
+      expect(o.finalReturns.single.taxCents, greaterThan(10000000));
+      expect(o.leftHouseholdCents, lessThan(40000000));
+      expect(o.leftHouseholdCents, greaterThan(0));
+    });
+
+    test('TFSA to another beneficiary leaves the household untaxed', () {
+      final o = run(tfsa: false);
+      expect(o.finalReturns, isEmpty);
+      expect(o.leftHouseholdCents, 10000000);
+    });
+
+    test('non-registered without rollover is taxed on the gain', () {
+      final o = run(nonReg: false);
+      // Included gain is half of 10,000,000.
+      expect(o.finalReturns.single.taxableCents, 5000000);
+      expect(o.finalReturns.single.taxCents, closeTo(incomeTaxOn(5000000, 2027), 20));
+    });
   });
 }
