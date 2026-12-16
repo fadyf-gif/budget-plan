@@ -47,7 +47,7 @@ void main() {
     await store.save('actions',
         {'id': id, 'status': 'done', 'completed_on': '2026-06-20'});
     expect(store.data.actions.single.status, ActionStatus.done);
-    expect(store.data.actions.single.completedOn, DateTime(2026, 6, 20));
+    expect(store.data.actions.single.completedOn, DateTime.utc(2026, 6, 20));
     await store.save('actions', actionFrom(r, testDay));
     expect(store.data.actions.length, 2);
     expect(store.data.actions.where((a) => a.live).length, 1);
