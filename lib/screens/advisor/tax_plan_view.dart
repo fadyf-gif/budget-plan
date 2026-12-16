@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../data/models.dart';
+import '../../engine/couple.dart';
 import '../../engine/planning.dart';
 import '../../engine/portfolio.dart';
 import '../../engine/rules.dart';
@@ -134,24 +135,68 @@ class _TaxPlanViewState extends State<TaxPlanView> {
     final scale = held == 0 ? 0.0 : result.atRetirementCents / held;
     final real = ((realReturn(input.nominalReturnBps, input.inflation)) * 10000)
         .round();
-    final startAge =
-        input.people.map((x) => x.retireAge).reduce((a, b) => math.max(a, b));
-    final nonRegAtRetirement = (nonReg * scale).round();
-    final plan = WithdrawalPlan(
+    final ahead = result.retireYear - p.year;
+    final survivorPct = p.data.intSetting('couple_survivor_pct') ?? 70;
+    final pensionPct = p.data.intSetting('couple_pension_survivor_pct') ?? 60;
+    final splitPension = (p.data.intSetting('couple_split') ?? 0) == 1;
+    final people = input.people.take(2).toList();
+    final owners = [
+      for (final r in people)
+        p.data.members.where((m) => m.name == r.name).firstOrNull?.id
+    ];
+    // Each person's own accounts; an account with no owner is shared equally.
+    int mine(int index, bool Function(Account) pick) {
+      var total = 0;
+      for (final a in p.data.openAccounts.where(pick)) {
+        final b = math.max(0, p.data.balanceOf(a));
+        if (a.ownerId == null) {
+          total += b ~/ people.length;
+        } else if (a.ownerId == owners[index]) {
+          total += b;
+        }
+      }
+      return (total * scale).round();
+    }
+
+    final spouses = <Spouse>[
+      for (var i = 0; i < people.length; i++)
+        () {
+          final r = people[i];
+          final nonRegHere = mine(i, (a) => a.kind == AccountKind.investment);
+          final death = p.data.intSetting('couple_death_age_$i');
+          final startAge = r.age + ahead;
+          return Spouse(
+            name: r.name,
+            age: startAge,
+            retireAge: r.retireAge,
+            planToAge:
+                math.max(startAge + 1, death ?? input.planToAge),
+            rrspCents: mine(i, (a) => a.kind == AccountKind.rrsp),
+            tfsaCents: mine(i, (a) => a.kind == AccountKind.tfsa),
+            nonRegisteredCents: nonRegHere,
+            nonRegisteredGainCents: nonRegHere * gainPct ~/ 100,
+            cppAnnualCents: r.cppAt65MonthlyCents == null
+                ? 0
+                : cppAdjustedMonthly(r.cppAt65MonthlyCents!, r.cppStartAge) * 12,
+            cppStartAge: r.cppStartAge,
+            oasAnnualCents: r.oasYears == null
+                ? 0
+                : oasMonthly(r.oasYears!, r.oasStartAge) * 12,
+            oasStartAge: r.oasStartAge,
+            pensionAnnualCents: r.pensionAnnualCents,
+          );
+        }()
+    ];
+    final plan = CouplePlan(
       year: result.retireYear,
-      startAge: startAge,
-      planToAge: math.max(startAge + 1, input.planToAge),
-      rrspCents: (rrsp * scale).round(),
-      tfsaCents: (tfsa * scale).round(),
-      nonRegisteredCents: nonRegAtRetirement,
-      nonRegisteredGainCents: nonRegAtRetirement * gainPct ~/ 100,
+      people: spouses,
       spendingCents: input.spendingMonthlyCents * 12,
-      guaranteedCents: result.guaranteedMonthlyCents * 12,
-      oasCents: result.oasMonthlyCents * 12,
       realReturnBps: real,
-      people: math.min(2, input.people.length),
+      survivorSpendingPct: survivorPct,
+      pensionSurvivorPct: pensionPct,
+      splitPensionIncome: splitPension,
     );
-    final ranked = held == 0 ? const <WithdrawalOutcome>[] : compareWithdrawals(plan);
+    final ranked = held == 0 ? const <CoupleOutcome>[] : compareCouple(plan);
 
     return [
       if (rrsp > 0)
@@ -181,7 +226,7 @@ class _TaxPlanViewState extends State<TaxPlanView> {
       Panel(
         title: 'In what order to spend your savings',
         note:
-            'Same spending, same savings, four orders. The best has the largest estate after tax, among plans that last to age ${plan.planToAge}.',
+            'Same spending, same savings, four orders. The best has the largest estate after tax, among plans that last to the planned ages.',
         child: held == 0
             ? const Missing('Add RRSP, TFSA or other investment balances.')
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -198,11 +243,28 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     ),
                 ]),
                 const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  FilterChip(
+                    label: const Text('Split eligible pension income'),
+                    selected: splitPension,
+                    onSelected: (v) =>
+                        store.setSetting('couple_split', v ? '1' : '0'),
+                  ),
+                  for (final pct in const [60, 70, 80, 100])
+                    ChoiceChip(
+                      label: Text('Survivor spends $pct%'),
+                      selected: pct == survivorPct,
+                      onSelected: (_) =>
+                          store.setSetting('couple_survivor_pct', '$pct'),
+                    ),
+                ]),
+                const SizedBox(height: 10),
                 DataGrid(
-                  columns: const [
+                  columns: [
                     'Order',
                     'Lasts?',
                     'Tax in retirement',
+                    for (final s in spouses) 'Tax: ${s.name}',
                     'OAS repaid',
                     'Left after tax',
                   ],
@@ -212,8 +274,9 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                         '${i == 0 ? '★ ' : ''}${ranked[i].strategy.label}',
                         ranked[i].lasts
                             ? 'Yes'
-                            : 'Short at ${ranked[i].shortfallAge}',
+                            : 'Short in ${ranked[i].shortfallYear}',
                         money(ranked[i].totalTaxCents),
+                        for (final t in ranked[i].taxByPerson) money(t),
                         money(ranked[i].totalOasRecoveryCents),
                         money(ranked[i].afterTaxEstateCents),
                       ],
@@ -225,12 +288,15 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                       style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(height: 8),
                 Text(
-                    'Assumes spending of ${money(plan.spendingCents ~/ 12)} a month after tax from age $startAge, '
-                    '${money(plan.guaranteedCents ~/ 12)} a month of CPP, OAS and pensions, '
-                    '${plan.people == 2 ? 'income split evenly between two people, ' : ''}'
-                    'a ${rateText(real)} return after inflation, and tax brackets that rise with inflation. '
-                    'Age and pension credits are ignored, so tax is a little high. A RRIF minimum is taken from age 71 (the year after the RRIF is opened). '
-                    '"Left after tax" deducts the tax the final return would owe on the RRSP and gains.',
+                    'Starts in ${result.retireYear}, when the last person has retired. '
+                    'Spending is ${money(plan.spendingCents ~/ 12)} a month after tax while everyone is alive'
+                    '${spouses.length == 2 ? ' and $survivorPct% of that for the survivor (your choice, not a rule)' : ''}. '
+                    'Each person is taxed on their own CPP, OAS, pension and withdrawals; accounts follow their owner and an account with no owner is shared equally. '
+                    'When one dies, their accounts pass to the other without tax, and the survivor keeps $pensionPct% of a workplace pension (check your plan). '
+                    'Pension splitting is ${splitPension ? 'on: up to half of eligible pension and RRIF income moves to the other spouse when it lowers the combined tax' : 'off'}. '
+                    'Savings are scaled by one growth factor to the start year, so each person keeps their share; individual contribution plans are not tracked. '
+                    'A ${rateText(real)} return after inflation and the ${result.retireYear} tax tables are used. CPP survivor benefits, age and pension credits are ignored, so tax is a little high. '
+                    'A RRIF minimum is taken from age 71. "Left after tax" deducts the tax the last return would owe on the RRSP and gains. This is an estimate, not a guarantee.',
                     style: Theme.of(context).textTheme.bodySmall),
               ]),
       ),
