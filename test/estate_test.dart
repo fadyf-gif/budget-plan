@@ -124,7 +124,7 @@ void main() {
         EstateAsset(
             label: 'Policy',
             kind: EstateAssetKind.lifeInsurance,
-            valueCents: 40000000),
+            valueCents: 60000000),
       ]));
       expect(withInsurance.liquidityShortfallCents, 0);
     });

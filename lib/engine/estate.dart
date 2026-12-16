@@ -188,10 +188,6 @@ EstateResult estimateEstate(EstateInput input) {
           a.kind == EstateAssetKind.tfsa) {
         cashAvailable += a.valueCents;
       }
-    } else if (a.passing == Passing.otherDirect &&
-        a.kind == EstateAssetKind.rrsp) {
-      // The final return is the estate's to pay even when the plan goes to a
-      // named person, so the estate needs the cash for it.
     }
   }
   final taxableGain = mulDivRound(gain, capitalGainsInclusionBps, 10000);
