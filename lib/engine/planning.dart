@@ -9,6 +9,7 @@ import '../data/models.dart';
 import 'allocation.dart';
 import 'assumptions.dart';
 import 'benefits.dart';
+import 'schedule.dart' as schedule;
 import 'household.dart';
 import 'mortgage.dart';
 import 'portfolio.dart';
@@ -121,7 +122,8 @@ class Planning {
   /// The benefit the household has actually recorded, from their CRA notice.
   late final int ccbRecordedAnnualCents = data.incomes
       .where((i) => i.type == IncomeType.ccb && i.activeOn(today))
-      .fold(0, (sum, i) => sum + annualCents(i.amountCents, i.per));
+      .fold<int>(
+          0, (sum, i) => sum + schedule.annualCents(i.amountCents, i.per));
 
   CcbEstimate? _ccb() {
     final ages = <BenefitChild>[];
