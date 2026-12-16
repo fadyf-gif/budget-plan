@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
+import 'premium.dart';
 import 'widgets.dart';
 
 /// A labelled amount. Charts always print values as text too, so nothing
@@ -29,14 +31,10 @@ class Bars extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Fact(items[i].label, money(items[i].cents)),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: items[i].cents.abs() / max,
-                    minHeight: 10,
-                    color: items[i].color ?? context.colors.seriesAt(i),
-                    backgroundColor: context.scheme.outlineVariant,
-                  ),
+                ProgressTrack(
+                  items[i].cents.abs() / max,
+                  color: items[i].color ?? context.colors.seriesAt(i),
+                  height: 8,
                 ),
               ],
             ),
@@ -174,14 +172,20 @@ class LineGraph extends StatelessWidget {
         children: [
           SizedBox(
             height: height,
-            child: CustomPaint(
-              painter: _LinePainter(
-                series,
-                colors,
-                xLabels,
-                context.text.labelSmall!
-                    .copyWith(color: context.scheme.onSurfaceVariant),
-                context.scheme.outlineVariant,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: reduceMotion(context) ? 1 : 0, end: 1),
+              duration: reduceMotion(context) ? Duration.zero : Motion.count,
+              curve: Motion.curve,
+              builder: (context, progress, _) => CustomPaint(
+                painter: _LinePainter(
+                  series,
+                  colors,
+                  xLabels,
+                  context.text.labelSmall!
+                      .copyWith(color: context.colors.muted),
+                  context.colors.hairline,
+                  progress,
+                ),
               ),
             ),
           ),
@@ -214,12 +218,17 @@ String _short(int cents) {
 }
 
 class _LinePainter extends CustomPainter {
-  _LinePainter(this.series, this.colors, this.xLabels, this.style, this.grid);
+  _LinePainter(this.series, this.colors, this.xLabels, this.style, this.grid,
+      this.progress);
   final List<LineSeries> series;
   final List<Color> colors;
   final List<String> xLabels;
   final TextStyle style;
   final Color grid;
+
+  /// 0 to 1, how much of the plot has been drawn. The axes are always drawn
+  /// in full, so the scale a figure is read against never moves.
+  final double progress;
 
   void _text(Canvas canvas, String text, Offset at, {bool right = false}) {
     final painter = TextPainter(
@@ -253,27 +262,84 @@ class _LinePainter extends CustomPainter {
       _text(canvas, xLabels[i], Offset(math.min(x(i) - 10, size.width - 40),
           plot.bottom + 4));
     }
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(
+        plot.left, 0, plot.left + plot.width * progress + 1, size.height));
     for (var s = 0; s < series.length; s++) {
       final values = series[s].values;
       final paint = Paint()
         ..color = colors[s]
         ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke;
-      for (var i = 0; i + 1 < values.length; i++) {
-        final a = Offset(x(i), y(values[i]));
-        final b = Offset(x(i + 1), y(values[i + 1]));
+
+      // A wash under the first series, so the eye follows the shape of the
+      // whole plan rather than one thin line.
+      if (s == 0 && values.length > 1 && !series[s].dashed) {
+        final area = Path()..moveTo(x(0), plot.bottom);
+        for (var i = 0; i < values.length; i++) {
+          area.lineTo(x(i), y(values[i]));
+        }
+        area
+          ..lineTo(x(values.length - 1), plot.bottom)
+          ..close();
+        canvas.drawPath(
+          area,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                colors[s].withValues(alpha: 0.22),
+                colors[s].withValues(alpha: 0.02),
+              ],
+            ).createShader(plot),
+        );
+      }
+
+      if (values.length > 1) {
         if (series[s].dashed) {
-          canvas.drawLine(a, Offset.lerp(a, b, 0.55)!, paint);
+          for (var i = 0; i + 1 < values.length; i++) {
+            final a = Offset(x(i), y(values[i]));
+            final b = Offset(x(i + 1), y(values[i + 1]));
+            canvas.drawLine(a, Offset.lerp(a, b, 0.55)!, paint);
+          }
         } else {
-          canvas.drawLine(a, b, paint);
+          final line = Path()..moveTo(x(0), y(values[0]));
+          for (var i = 1; i < values.length; i++) {
+            line.lineTo(x(i), y(values[i]));
+          }
+          canvas.drawPath(line, paint);
         }
       }
       if (values.length == 1) {
         canvas.drawCircle(Offset(x(0), y(values[0])), 4, Paint()..color = colors[s]);
       }
     }
+    canvas.restore();
+
+    // The last recorded point, marked once the line has reached it.
+    if (progress > 0.995) {
+      for (var s = 0; s < series.length; s++) {
+        final values = series[s].values;
+        if (values.length < 2 || series[s].dashed) continue;
+        final at = Offset(x(values.length - 1), y(values.last));
+        canvas
+          ..drawCircle(at, 4.5, Paint()..color = colors[s])
+          ..drawCircle(
+              at,
+              2,
+              Paint()
+                ..color = const Color(0xFFFFFFFF)
+                ..blendMode = BlendMode.srcOver);
+      }
+    }
   }
 
   @override
   bool shouldRepaint(_LinePainter old) => true;
+
+  @override
+  bool hitTest(Offset position) => false;
 }
