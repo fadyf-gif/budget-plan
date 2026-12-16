@@ -27,6 +27,7 @@ const quick = MonteCarloSettings(runs: 600);
 
 void main() {
   clusteringTests();
+  referenceTests();
   test('zero volatility reproduces the deterministic projection', () {
     final input = household();
     final fixed = projectRetirement(input, solve: false);
@@ -257,6 +258,83 @@ void clusteringTests() {
     test('rejects out-of-range inflation variability', () {
       expect(() => const MonteCarloSettings(inflationVolBps: 2000).validate(),
           throwsArgumentError);
+    });
+  });
+}
+
+/// Checks the return process and the ruin mechanics against
+/// tool/monte_carlo_reference.py, which was written separately and uses
+/// Python's own random numbers. Agreement within sampling error is evidence
+/// about the model, not about one implementation of it.
+void referenceTests() {
+  group('against the independent reference', () {
+    // python3 tool/monte_carlo_reference.py, 200,000 runs of 30 years,
+    // 6.5% nominal, 2% inflation, 15% volatility, $1,000,000 drawn at
+    // $50,000 a year in today's dollars:
+    //   mean real return 0.05594, sd 0.15932, ruin 0.3799,
+    //   median final balance 390,944.
+    const refMean = 0.05594;
+    const refSd = 0.15932;
+    const refRuin = 0.3799;
+    const refMedian = 390944.0;
+
+    final paths = buildReturnPaths(
+      settings: const MonteCarloSettings(runs: 20000, volatilityBps: 1500),
+      nominalReturnBps: 650,
+      inflationBps: 200,
+      years: 30,
+    );
+
+    test('the yearly real returns have the same mean and spread', () {
+      final all = [for (final run in paths) ...run];
+      final mean = all.reduce((a, b) => a + b) / all.length;
+      final sd = math.sqrt(all
+              .map((x) => (x - mean) * (x - mean))
+              .reduce((a, b) => a + b) /
+          all.length);
+      // 600,000 draws, so the standard error of the mean is about 0.0002.
+      expect(mean, closeTo(refMean, 0.002));
+      expect(sd, closeTo(refSd, 0.004));
+    });
+
+    test('the same withdrawals run out as often', () {
+      var ruined = 0;
+      final finals = <double>[];
+      for (final run in paths) {
+        var balance = 1000000.0;
+        var failed = false;
+        for (final r in run) {
+          balance = (balance - 50000) * (1 + r);
+          if (balance <= 0) {
+            failed = true;
+            break;
+          }
+        }
+        if (failed) ruined++;
+        finals.add(balance < 0 ? 0 : balance);
+      }
+      finals.sort();
+      final median = finals[(finals.length - 1) ~/ 2];
+      // 20,000 runs: the standard error on a ~38% probability is 0.0034, so
+      // 1.5 points covers four of them.
+      expect(ruined / paths.length, closeTo(refRuin, 0.015));
+      // Medians converge more slowly; 8% is still a tight check on a figure
+      // that spans zero to several million.
+      expect(median, closeTo(refMedian, refMedian * 0.08));
+    });
+
+    test('a different seed gives the same answer, within sampling error', () {
+      final other = buildReturnPaths(
+        settings: const MonteCarloSettings(
+            runs: 20000, volatilityBps: 1500, seed: 7654321),
+        nominalReturnBps: 650,
+        inflationBps: 200,
+        years: 30,
+      );
+      final all = [for (final run in other) ...run];
+      final mean = all.reduce((a, b) => a + b) / all.length;
+      expect(mean, closeTo(refMean, 0.002));
+      expect(other, isNot(paths), reason: 'a different seed, different draws');
     });
   });
 }
