@@ -71,9 +71,12 @@ void main() {
 
     final on = simulateCouple(
         plan(people, split: true), WithdrawalStrategy.rrspFirst);
-    // Half the pension moves; each pays on 30,000: 305,578 each.
-    expect(on.years.first.movedBySplitCents, 3000000);
-    expect(on.totalTaxCents, closeTo(2 * 305578, 30));
+    // Reference (tool/tax_reference.py), combined tax by amount moved:
+    // 0 -> 941,724; 12,000 -> 663,478; 18,000 -> 570,850; 24,000 -> 600,761;
+    // 30,000 -> 611,156. The Ontario tax reduction makes an even split
+    // worse than moving 18,000, and the model finds that.
+    expect(on.years.first.movedBySplitCents, 1800000);
+    expect(on.totalTaxCents, closeTo(570850, 30));
     expect(on.totalTaxCents, lessThan(off.totalTaxCents));
   });
 
