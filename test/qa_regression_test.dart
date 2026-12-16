@@ -1,7 +1,6 @@
 // Regression tests for defects found in the final quality audit.
 import 'package:budget_plan/engine/advisor.dart';
 import 'package:budget_plan/engine/planning.dart';
-import 'package:budget_plan/engine/household.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
