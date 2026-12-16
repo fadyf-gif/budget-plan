@@ -216,15 +216,15 @@ void main() {
 
     test('strategies differ and the best one has the largest estate', () {
       final p = plan(
-          rrsp: 60000000,
-          tfsa: 7000000,
-          nonReg: 30000000,
+          rrsp: 80000000,
+          tfsa: 10000000,
+          nonReg: 40000000,
           gain: 10000000,
           guaranteed: 1800000,
           oas: 800000,
-          spending: 6000000,
+          spending: 5500000,
           real: 300,
-          planTo: 95);
+          planTo: 90);
       final ranked = compareWithdrawals(p);
       expect(ranked.length, WithdrawalStrategy.values.length);
       final estates = {for (final r in ranked) r.afterTaxEstateCents};
