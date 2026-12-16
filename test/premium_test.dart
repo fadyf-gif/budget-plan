@@ -3,6 +3,8 @@
 /// motion is honoured, and that the palette is readable.
 library;
 
+import 'dart:math' as math;
+
 import 'package:budget_plan/core/money.dart';
 import 'package:budget_plan/ui/motion.dart';
 import 'package:budget_plan/ui/premium.dart';
@@ -29,6 +31,29 @@ double contrast(Color a, Color b) {
       ? b.computeLuminance()
       : a.computeLuminance();
   return (high + 0.05) / (low + 0.05);
+}
+
+/// Perceptual distance between two colours, CIE76. Colour is never the only
+/// thing carrying meaning in this app's charts — every series prints its
+/// figure as text — but two series still have to look different.
+double difference(Color a, Color b) {
+  List<double> lab(Color c) {
+    double channel(double x) =>
+        x <= 0.04045 ? x / 12.92 : math.pow((x + 0.055) / 1.055, 2.4).toDouble();
+    final r = channel(c.r), g = channel(c.g), bl = channel(c.b);
+    final x = (0.4124 * r + 0.3576 * g + 0.1805 * bl) / 0.95047;
+    final y = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    final z = (0.0193 * r + 0.1192 * g + 0.9505 * bl) / 1.08883;
+    double f(double t) =>
+        t > 0.008856 ? math.pow(t, 1 / 3).toDouble() : 7.787 * t + 16 / 116;
+    final fx = f(x), fy = f(y), fz = f(z);
+    return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+  }
+
+  final p = lab(a), q = lab(b);
+  return math.sqrt(math.pow(p[0] - q[0], 2) +
+      math.pow(p[1] - q[1], 2) +
+      math.pow(p[2] - q[2], 2));
 }
 
 String? textOf(WidgetTester tester, Type type) {
@@ -201,14 +226,23 @@ void main() {
       }
     });
 
-    test('chart series stay apart from one another', () {
-      final colors =
-          buildTheme(AppPalette.meridian, Brightness.light).extension<AppColors>()!;
-      final first = colors.series.take(4).toList();
-      for (var i = 0; i < first.length; i++) {
-        for (var j = i + 1; j < first.length; j++) {
-          expect(contrast(first[i], first[j]), greaterThan(1.3),
-              reason: 'series $i and $j would be mistaken for one another');
+    test('chart series are told apart by eye, not only by lightness', () {
+      // Two colours of similar lightness can still be plainly different, so
+      // the measure here is perceptual distance in CIELAB rather than the
+      // contrast ratio, which answers a different question. Around 2.3 is
+      // the smallest difference anyone notices; 25 is unmistakable.
+      for (final brightness in Brightness.values) {
+        final theme = buildTheme(AppPalette.meridian, brightness);
+        final colors = theme.extension<AppColors>()!;
+        final first = colors.series.take(4).toList();
+        for (var i = 0; i < first.length; i++) {
+          expect(contrast(first[i], theme.colorScheme.surface),
+              greaterThanOrEqualTo(3.0),
+              reason: '$brightness series $i against a card');
+          for (var j = i + 1; j < first.length; j++) {
+            expect(difference(first[i], first[j]), greaterThanOrEqualTo(25),
+                reason: '$brightness series $i and $j look alike');
+          }
         }
       }
     });
