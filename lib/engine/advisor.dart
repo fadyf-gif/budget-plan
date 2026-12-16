@@ -401,7 +401,12 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
       continue;
     }
     final marginal = marginalRateBps(input, year);
-    if (position.roomCents > 0 && marginal >= 2900) {
+    // Money owed to a shortfall, emergency savings or costly debt goes there
+    // before an RRSP is considered, so the advice never conflicts.
+    final blocked = result.any((r) =>
+        r.id == 'shortfall' || r.id == 'emergency' || r.id.startsWith('debt-'));
+    final tfsaRoom = p.tfsa(m).roomCents;
+    if (!blocked && position.roomCents > 0 && marginal >= 2900) {
       final amount = math.min(
           position.roomCents,
           (plan == null ? 0 : (plan.amountOf(LineKind.invest) +
@@ -429,6 +434,11 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
           calculation: [
             'Tax on current income − tax after deducting ${_money(amount)} = ${_money(saving)}',
             'Room on file: ${_money(position.roomCents)}',
+            if (tfsaRoom != null) 'TFSA room on file: ${_money(tfsaRoom)}',
+          ],
+          assumptions: const [
+            'Shortfall, emergency savings and costly debt are already covered.',
+            'Marginal rate is for this year only; the rate when withdrawn is unknown.',
           ],
           sources: const ['cra-rrsp', 'cra-payroll'],
           limitations: const [
@@ -564,7 +574,13 @@ List<Recommendation> recommendations(Planning p, [Allocation? allocation]) {
     }
   }
 
-  result.sort((a, b) => a.severity.index.compareTo(b.severity.index));
+  // Most urgent first. Within a level the order above stands: it is the
+  // order money should be used in, and List.sort alone is not stable.
+  final order = {for (var i = 0; i < result.length; i++) result[i]: i};
+  result.sort((a, b) {
+    final c = a.severity.index.compareTo(b.severity.index);
+    return c != 0 ? c : order[a]!.compareTo(order[b]!);
+  });
   return result;
 }
 

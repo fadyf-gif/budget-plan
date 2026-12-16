@@ -1,0 +1,40 @@
+// Regression tests for defects found in the final quality audit.
+import 'package:budget_plan/engine/advisor.dart';
+import 'package:budget_plan/engine/planning.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support.dart';
+
+void main() {
+  test('no RRSP advice while costly debt or a shortfall is unresolved',
+      () async {
+    final store = await memoryStore();
+    await seed(store);
+    await seedPlanning(store);
+    await store.save('accounts', {
+      'name': 'Visa',
+      'kind': 'creditCard',
+      'opening_cents': 800000,
+      'as_of': '2026-01-01',
+      'rate_bps': 1999,
+    });
+    final list = recommendations(Planning(store.data, store.today));
+    expect(list.any((r) => r.id.startsWith('debt-')), isTrue);
+    expect(list.any((r) => r.id.startsWith('rrsp-')), isFalse);
+    await store.close();
+  });
+
+  test('recommendations come out most urgent first, in a repeatable order',
+      () async {
+    final store = await memoryStore();
+    await seed(store);
+    await seedPlanning(store);
+    final a = recommendations(Planning(store.data, store.today));
+    final b = recommendations(Planning(store.data, store.today));
+    expect(a.map((r) => r.id).toList(), b.map((r) => r.id).toList());
+    for (var i = 1; i < a.length; i++) {
+      expect(a[i - 1].severity.index, lessThanOrEqualTo(a[i].severity.index));
+    }
+    await store.close();
+  });
+}
