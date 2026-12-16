@@ -246,3 +246,23 @@ Stage 11 summary delivered in docs/EXPANSION_REPORT.md; open the pull request. N
 ## Known errors
 
 None known. Screens are checked by automated layout tests only, not by hand on a tablet.
+
+## Brief 5, stages B-G (branch redesign/planning-suite, schema v13)
+
+| Stage | Delivered | Where |
+|---|---|---|
+| A | Monte Carlo retirement simulation (seeded, bands, success rate, sustainable spending) | engine/monte_carlo.dart, monte_carlo_panel.dart |
+| B | Investment risk: return-series statistics, risk ranges, fee drag | engine/risk.dart, risk_view.dart |
+| C | Tax planning: RRIF minimums, 50% capital-gains inclusion, withdrawal-order comparison | engine/tax_planning.dart, tax_plan_view.dart |
+| D | Estate: Ontario probate tax, liquidity, document checklist | engine/estate.dart, estate_view.dart |
+| E | Action tracking (schema v13, `actions` table, backup included) | engine/actions.dart, actions_view.dart |
+| F | Passphrase-encrypted backups (AES-256-GCM, PBKDF2-SHA256 200k) | services/backup_crypto.dart |
+| G | Plain-language report and AI-ready brief built only from engine output | engine/report.dart, Advisor summary buttons |
+
+### Known limits
+Ontario tax tables only; no dividends or foreign income; Monte Carlo uses
+lognormal returns, fixed volatility, no random inflation; no built-in historical
+data (user supplies returns); database file not encrypted, only backups;
+no live AI call (the brief is text to paste into an assistant); debt payoff
+strategies (avalanche/snowball) not built as a separate tool; screens checked by
+layout tests, not on a device.
