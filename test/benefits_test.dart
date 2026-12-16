@@ -2,8 +2,13 @@
 /// applies the published CRA formula independently of the Dart code.
 library;
 
+import 'package:budget_plan/engine/advisor.dart';
+import 'package:budget_plan/engine/assumptions.dart';
 import 'package:budget_plan/engine/benefits.dart';
+import 'package:budget_plan/engine/planning.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support.dart';
 
 /// [child ages], family net income in cents, expected annual benefit in
 /// cents — from tool/ccb_reference.py, July 2026 to June 2027.
@@ -27,6 +32,8 @@ CcbEstimate run(List<int> ages, int afni) => estimateCcb(
     );
 
 void main() {
+  integrationTests();
+
   test('matches the independent reference within a dollar', () {
     for (final (ages, afni, expected) in cases) {
       expect(run(ages, afni).annualCents, closeTo(expected, 100),
@@ -107,5 +114,97 @@ void main() {
   test('the monthly figure is the annual one, divided', () {
     final out = run([3, 7], 6000000);
     expect(out.monthlyCents, out.annualCents ~/ 12);
+  });
+}
+
+/// The benefit reaching the household, not just the engine.
+void integrationTests() {
+  group('in a plan', () {
+    test('a family with children and no recorded benefit is told', () async {
+      final store = await memoryStore();
+      await store.save(
+          'members', {'name': 'Pat', 'role': 'earner', 'birth_year': 1990});
+      await store.save('members',
+          {'name': 'Sam', 'role': 'dependant', 'birth_year': 2022});
+      await store.setSetting('family_net_income_cents', '6000000');
+
+      final p = Planning(store.data, store.today);
+      expect(p.ccbEstimate, isNotNull);
+      expect(p.ccbEstimate!.children, 1);
+      expect(p.ccbRecordedAnnualCents, 0);
+
+      final advice = recommendations(p);
+      final ccb = advice.where((r) => r.id == 'ccb-unrecorded');
+      expect(ccb, hasLength(1), reason: 'the household should hear about it');
+      expect(ccb.first.limitations.join(), contains('not a figure from CRA'));
+      expect(ccb.first.amountCents, p.ccbEstimate!.monthlyCents);
+      await store.close();
+    });
+
+    test('once recorded, the household is not told again', () async {
+      final store = await memoryStore();
+      final member = await store.save(
+          'members', {'name': 'Pat', 'role': 'earner', 'birth_year': 1990});
+      await store.save('members',
+          {'name': 'Sam', 'role': 'dependant', 'birth_year': 2022});
+      await store.setSetting('family_net_income_cents', '6000000');
+      await store.save('incomes', {
+        'member_id': member,
+        'label': 'Canada Child Benefit',
+        'type': 'ccb',
+        'amount_cents': 600000,
+        'per': 'annual',
+        'taxable': 0,
+      });
+
+      final p = Planning(store.data, store.today);
+      expect(p.ccbRecordedAnnualCents, 600000);
+      expect(recommendations(p).where((r) => r.id == 'ccb-unrecorded'),
+          isEmpty);
+      await store.close();
+    });
+
+    test('a household with no children hears nothing about it', () async {
+      final store = await memoryStore();
+      await store.save(
+          'members', {'name': 'Pat', 'role': 'earner', 'birth_year': 1990});
+      final p = Planning(store.data, store.today);
+      expect(p.ccbEstimate, isNull);
+      expect(recommendations(p).where((r) => r.id == 'ccb-unrecorded'),
+          isEmpty);
+      await store.close();
+    });
+
+    test('an indexed figure is never shown as a published one', () async {
+      final store = await memoryStore();
+      final age = assumptionsFor(store.data)
+          .firstWhere((a) => a.key == 'age_amount');
+      expect(age.status, AssumptionStatus.extrapolated);
+      expect(age.status.label, 'Indexed estimate');
+      expect(age.spec.guidance, contains('indexing the published'));
+
+      // The published ones are not labelled that way.
+      final ccb = assumptionsFor(store.data)
+          .firstWhere((a) => a.key == 'ccb_maximum');
+      expect(ccb.status, isNot(AssumptionStatus.extrapolated));
+      await store.close();
+    });
+
+    test('a review replaces the indexed figure with the published one',
+        () async {
+      final store = await memoryStore();
+      await store.reviewAssumption('age_amount',
+          valueCents: 950000,
+          effectiveYear: 2027,
+          source: 'CRA indexation page',
+          status: AssumptionStatus.verified);
+      final age = assumptionsFor(store.data)
+          .firstWhere((a) => a.key == 'age_amount');
+      expect(age.status, AssumptionStatus.verified);
+      expect(age.valueCents, 950000);
+      // It is a built-in table figure, so the app says it is not used yet.
+      expect(age.recordedButNotUsed, isTrue);
+      await store.close();
+    });
   });
 }

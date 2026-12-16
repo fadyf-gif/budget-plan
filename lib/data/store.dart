@@ -65,6 +65,7 @@ class Store extends ChangeNotifier {
             if (from < 13) await upgradeToVersion13(db);
             if (from < 14) await upgradeToVersion14(db);
             if (from < 15) await upgradeToVersion15(db);
+            if (from < 16) await upgradeToVersion16(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),

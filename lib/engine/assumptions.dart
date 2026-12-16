@@ -12,6 +12,7 @@
 library;
 
 import '../core/dates.dart';
+import 'benefits.dart';
 import 'household.dart' show HouseholdData, defaultReturnBps;
 import 'monte_carlo.dart' show equityVolatilityBps;
 import 'portfolio.dart' show inflationBps;
@@ -45,7 +46,13 @@ enum AssumptionStatus {
 
   /// Known to be behind: the household saw a newer figure but has not
   /// entered it.
-  outdated('Out of date', 'Known to be behind the published figure');
+  outdated('Out of date', 'Known to be behind the published figure'),
+
+  /// Worked out by applying this year's indexation factor to the last
+  /// figure the government published. A reasonable number to plan with, but
+  /// not a published one, and it is never shown as though it were.
+  extrapolated('Indexed estimate',
+      'Indexed from the last published figure, not published by the government');
 
   const AssumptionStatus(this.label, this.meaning);
   final String label;
@@ -67,6 +74,7 @@ class AssumptionSpec {
     required this.source,
     this.guidance,
     this.appliesToCalculations = false,
+    this.defaultStatus = AssumptionStatus.unverified,
   });
 
   final String key;
@@ -100,6 +108,10 @@ class AssumptionSpec {
   /// of those is kept, shown and warned about, and takes effect when the app
   /// is updated.
   final bool appliesToCalculations;
+
+  /// What this figure is until the household checks it. Most are simply
+  /// unverified; the ones the app indexed itself start as extrapolated.
+  final AssumptionStatus defaultStatus;
 
   /// A figure can be written down for any entry except a whole table.
   bool get editable => unit != AssumptionUnit.table;
@@ -235,6 +247,62 @@ List<AssumptionSpec> assumptionCatalogue() {
       source: 'Canada Education Savings Programs, grant rules.',
       guidance: 'This has not changed since 2007, so it needs reviewing less '
           'often than the indexed amounts.',
+    ),
+    AssumptionSpec(
+      key: 'age_amount',
+      label: 'Federal age amount (65 and over)',
+      unit: AssumptionUnit.money,
+      defaultValue: latest.federalAgeAmount,
+      effectiveYear: assumptionsPublishedYear,
+      defaultStatus: AssumptionStatus.extrapolated,
+      affects: 'Income tax for everyone 65 or older, and the best order to '
+          'draw retirement accounts in.',
+      source: 'CRA line 30100. The published 2025 amount was \$9,028, '
+          'reduced by 15% of net income above \$45,522.',
+      guidance: 'The figure here was worked out by indexing the published '
+          '2025 amount, because no published figure for this year could be '
+          'found offline. Replace it with the published one when you have it.',
+    ),
+    AssumptionSpec(
+      key: 'pension_income_amount',
+      label: 'Pension income amount',
+      unit: AssumptionUnit.money,
+      defaultValue: federalPensionAmountCents,
+      effectiveYear: 0,
+      affects: 'Income tax on a workplace pension, and on RRIF payments '
+          'from 65.',
+      source: 'CRA line 31400: the lesser of \$2,000 and eligible pension '
+          'income. Not indexed.',
+      guidance: 'This has been \$2,000 for many years. Ontario has its own, '
+          'smaller amount, which the app indexes alongside it.',
+    ),
+    AssumptionSpec(
+      key: 'ccb_maximum',
+      label: 'Canada Child Benefit, maximum for a child under 6',
+      unit: AssumptionUnit.money,
+      defaultValue: ccbUnderSixCents,
+      effectiveYear: ccbPeriodStartYear,
+      affects: 'The estimated child benefit, and the household cash flow '
+          'that rests on it.',
+      source: 'CRA, "Canada child benefit - How much you can get", '
+          '$ccbPeriodLabel.',
+      guidance: 'CCB runs July to June and changes every July. The amount '
+          'for a child aged 6 to 17, the income thresholds and the reduction '
+          'rates change with it; they are updated together in an app update.',
+    ),
+    AssumptionSpec(
+      key: 'mortgage_rate',
+      label: 'Mortgage rate assumed at renewal',
+      unit: AssumptionUnit.rate,
+      defaultValue: 0,
+      effectiveYear: 0,
+      affects: 'What a mortgage is projected to cost after its current term '
+          'ends.',
+      source: 'Your lender, or a published posted rate.',
+      guidance: 'The app does not assume a renewal rate of its own: it keeps '
+          'the rate recorded against each mortgage. Record the rate you '
+          'expect on each mortgage rather than here, and review it when a '
+          'term is close to ending.',
     ),
     AssumptionSpec(
       key: 'rrif_factors',
@@ -412,7 +480,9 @@ Assumption _merge(AssumptionSpec spec, Map<String, Object?>? row) {
     spec: spec,
     valueCents: stored ?? spec.defaultValue,
     effectiveYear: (row?['effective_year'] as int?) ?? spec.effectiveYear,
-    status: AssumptionStatus.parse(row?['status'] as String?),
+    status: row == null
+        ? spec.defaultStatus
+        : AssumptionStatus.parse(row['status'] as String?),
     source: row?['source'] as String?,
     reviewedOn: parseDate(row?['reviewed_on'] as String?),
     nextReviewOn: parseDate(row?['next_review_on'] as String?),

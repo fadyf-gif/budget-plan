@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 15;
+const schemaVersion = 16;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
@@ -577,6 +577,36 @@ const _version13 = [
 /// suggested goal keeps a key so it is never created twice, a state the
 /// household controls, and a flag that stops later updates overwriting
 /// anything they changed.
+/// Widens the status a reviewable figure can have, so a value the app worked
+/// out by indexing last year's published figure is never shown as though CRA
+/// had published it. SQLite cannot alter a CHECK constraint, so the table is
+/// rebuilt with its rows carried over.
+const _version16 = [
+  '''CREATE TABLE assumptions_v16 (
+    key TEXT PRIMARY KEY,
+    value_cents INTEGER,
+    effective_year INTEGER,
+    source TEXT,
+    status TEXT NOT NULL DEFAULT 'unverified'
+      CHECK(status IN ('unverified','verified','outdated','extrapolated')),
+    reviewed_on TEXT,
+    next_review_on TEXT,
+    note TEXT
+  )''',
+  '''INSERT INTO assumptions_v16 (key, value_cents, effective_year, source,
+       status, reviewed_on, next_review_on, note)
+     SELECT key, value_cents, effective_year, source, status, reviewed_on,
+       next_review_on, note FROM assumptions''',
+  'DROP TABLE assumptions',
+  'ALTER TABLE assumptions_v16 RENAME TO assumptions',
+];
+
+Future<void> upgradeToVersion16(DatabaseExecutor db) async {
+  for (final statement in _version16) {
+    await db.execute(statement);
+  }
+}
+
 /// The figures the app plans with, so they can be reviewed, sourced and
 /// corrected without an app update, and their history kept.
 const _version15 = [
@@ -750,6 +780,7 @@ Future<void> createSchema(DatabaseExecutor db) async {
   await upgradeToVersion13(db);
   await upgradeToVersion14(db);
   await upgradeToVersion15(db);
+  await upgradeToVersion16(db);
 }
 
 const _v1Kinds = {
