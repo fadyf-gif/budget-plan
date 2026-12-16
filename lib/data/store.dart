@@ -49,6 +49,7 @@ class Store extends ChangeNotifier {
             if (from < 10) await upgradeToVersion10(db);
             if (from < 11) await upgradeToVersion11(db);
             if (from < 12) await upgradeToVersion12(db);
+            if (from < 13) await upgradeToVersion13(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -71,6 +72,7 @@ class Store extends ChangeNotifier {
     data = HouseholdData(
       asOf: today,
       settings: settings,
+      actions: (await all('actions', 'id')).map(ActionItem.new).toList(),
       hbpPlans: (await all('hbp_plans', 'withdrawal_year, id'))
           .map(HbpPlan.new)
           .toList(),
@@ -1015,6 +1017,7 @@ class Store extends ChangeNotifier {
       'occurrences': 11,
       'hbp_plans': 12,
       'hbp_repayments': 12,
+      'actions': 13,
     };
     if (tables.any(
         (t) => content[t] is! List && version >= (addedIn[t] ?? 2))) {

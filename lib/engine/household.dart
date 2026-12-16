@@ -203,6 +203,7 @@ class HouseholdData {
     this.tfsaMoves = const [],
     this.rrspMoves = const [],
     this.hbpPlans = const [],
+    this.actions = const [],
     this.hbpRepayments = const [],
     this.respYears = const [],
     List<Policy> policies = const [],
@@ -247,6 +248,7 @@ class HouseholdData {
   final List<TfsaMove> tfsaMoves;
   final List<RrspMove> rrspMoves;
   final List<HbpPlan> hbpPlans;
+  final List<ActionItem> actions;
   final List<HbpRepayment> hbpRepayments;
 
   /// RRSP contributions recorded for one person in one calendar year.
@@ -343,6 +345,7 @@ class HouseholdData {
         tfsaMoves: tfsaMoves,
         rrspMoves: rrspMoves,
         hbpPlans: hbpPlans,
+        actions: actions,
         hbpRepayments: hbpRepayments,
         respYears: respYears,
         policies: allPolicies,

@@ -5,6 +5,7 @@ import '../../ui/adviser_editors.dart';
 import '../../ui/scope.dart';
 import '../../ui/widgets.dart';
 import 'commitments.dart';
+import 'actions_view.dart';
 import 'estate_view.dart';
 import 'overview.dart';
 import 'risk_view.dart';
@@ -13,6 +14,7 @@ import 'tax.dart';
 
 enum AdvisorView {
   summary('Summary'),
+  actions('Actions'),
   plan('Monthly plan'),
   next('Next dollar'),
   whatIf('What if'),
@@ -69,6 +71,7 @@ class _AdvisorPageState extends State<AdvisorPage> {
           key: ValueKey(_view),
           child: switch (_view) {
             AdvisorView.summary => SummaryView(p),
+            AdvisorView.actions => ActionsView(p),
             AdvisorView.plan => PlanView(p),
             AdvisorView.next => NextDollarView(p),
             AdvisorView.whatIf => ScenarioView(p),

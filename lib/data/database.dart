@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 12;
+const schemaVersion = 13;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
   'recurring', 'budgets', 'entries', 'goals', 'mortgages', 'tax_positions',
-  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'occurrences', 'hbp_plans', 'hbp_repayments', 'settings', 'audit_log',
+  'tfsa_moves', 'rrsp_moves', 'resp_years', 'policies', 'contributions', 'occurrences', 'hbp_plans', 'hbp_repayments', 'actions', 'settings', 'audit_log',
 ];
 
 const _schema = [
@@ -551,6 +551,34 @@ const _version12 = [
   BEGIN SELECT RAISE(ABORT, 'This person has financial records. Archive them instead.'); END''',
 ];
 
+/// Version 13 adds tracked actions taken from the adviser's recommendations.
+const _version13 = [
+  '''
+  CREATE TABLE actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    rec_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT,
+    amount_cents INTEGER,
+    status TEXT NOT NULL DEFAULT 'open'
+      CHECK(status IN ('open', 'in_progress', 'done', 'dismissed')),
+    due_on TEXT,
+    created_on TEXT NOT NULL,
+    completed_on TEXT,
+    note TEXT
+  )''',
+  // One live action per recommendation; finished ones stay as history.
+  '''
+  CREATE UNIQUE INDEX idx_actions_live ON actions(rec_key)
+  WHERE status IN ('open', 'in_progress')''',
+];
+
+Future<void> upgradeToVersion13(DatabaseExecutor db) async {
+  for (final statement in _version13) {
+    await db.execute(statement);
+  }
+}
+
 Future<void> upgradeToVersion12(DatabaseExecutor db) async {
   for (final statement in _version12) {
     await db.execute(statement);
@@ -667,6 +695,7 @@ Future<void> createSchemaVersion11(DatabaseExecutor db) async {
 Future<void> createSchema(DatabaseExecutor db) async {
   await createSchemaVersion11(db);
   await upgradeToVersion12(db);
+  await upgradeToVersion13(db);
 }
 
 const _v1Kinds = {

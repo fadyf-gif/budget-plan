@@ -680,3 +680,48 @@ class AccountOwner {
   int get accountId => row['account_id']! as int;
   int get memberId => row['member_id']! as int;
 }
+
+
+enum ActionStatus {
+  open('open', 'To do'),
+  inProgress('in_progress', 'In progress'),
+  done('done', 'Done'),
+  dismissed('dismissed', 'Dismissed');
+
+  const ActionStatus(this.dbName, this.label);
+  final String dbName;
+  final String label;
+
+  bool get isLive => this == open || this == inProgress;
+
+  static ActionStatus parse(String name) => ActionStatus.values.firstWhere(
+        (s) => s.dbName == name,
+        orElse: () => ActionStatus.open,
+      );
+}
+
+/// A recommendation the household chose to act on.
+class ActionItem {
+  ActionItem(this.row);
+  final DbRow row;
+  int get id => row['id']! as int;
+
+  /// The recommendation this came from.
+  String get recKey => _str(row['rec_key']);
+  String get title => _str(row['title']);
+  String get detail => _str(row['detail']);
+  int? get amountCents => _int(row['amount_cents']);
+  ActionStatus get status => ActionStatus.parse(_str(row['status']));
+  DateTime? get dueOn => parseDate(row['due_on'] as String?);
+  DateTime? get createdOn => parseDate(row['created_on'] as String?);
+  DateTime? get completedOn => parseDate(row['completed_on'] as String?);
+  String get note => _str(row['note']);
+
+  bool get live => status.isLive;
+  bool overdueOn(DateTime day) {
+    final due = dueOn;
+    if (!live || due == null) return false;
+    return DateTime(due.year, due.month, due.day)
+        .isBefore(DateTime(day.year, day.month, day.day));
+  }
+}
