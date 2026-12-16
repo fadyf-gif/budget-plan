@@ -121,7 +121,7 @@ class Planning {
   /// The benefit the household has actually recorded, from their CRA notice.
   late final int ccbRecordedAnnualCents = data.incomes
       .where((i) => i.type == IncomeType.ccb && i.activeOn(today))
-      .fold(0, (sum, i) => sum + i.annual);
+      .fold(0, (sum, i) => sum + annualCents(i.amountCents, i.per));
 
   CcbEstimate? _ccb() {
     final ages = <BenefitChild>[];
