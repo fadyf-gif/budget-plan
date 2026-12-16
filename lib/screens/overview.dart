@@ -143,12 +143,12 @@ class _OverviewPageState extends State<OverviewPage> {
           standing: standing,
           standingColor: standingColour,
           secondary: [
-            Metric(
+            HeadlineFigure(
                 label: '$incomeLabel / month',
                 cents: income,
                 known: incomeKnown,
                 detail: incomeKnown ? '${money(income * 12)} a year' : 'Not yet known'),
-            Metric(
+            HeadlineFigure(
               label: 'Monthly surplus',
               cents: flow.surplusCents,
               known: flow.incomeComplete,

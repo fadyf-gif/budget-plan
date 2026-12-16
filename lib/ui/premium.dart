@@ -115,8 +115,8 @@ class _CountingMoneyState extends State<CountingMoney>
 
 /// A headline figure with its label above it, as used along the top of the
 /// dashboard. Figures are separated by hairlines on wide screens.
-class Metric {
-  const Metric({
+class HeadlineFigure {
+  const HeadlineFigure({
     required this.label,
     required this.cents,
     this.detail,
@@ -136,7 +136,7 @@ class Metric {
 
 class MetricStrip extends StatelessWidget {
   const MetricStrip(this.metrics, {super.key});
-  final List<Metric> metrics;
+  final List<HeadlineFigure> metrics;
 
   @override
   Widget build(BuildContext context) {
@@ -172,12 +172,12 @@ class MetricStrip extends StatelessWidget {
 }
 
 class _One extends StatelessWidget {
-  const _One(this.metric);
-  final Metric metric;
+  const _One(this.figure);
+  final HeadlineFigure figure;
 
   @override
   Widget build(BuildContext context) {
-    final m = metric;
+    final m = figure;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -313,7 +313,7 @@ class DashboardIntro extends StatelessWidget {
 
   /// Figures that qualify the headline, shown beside it on a wide screen and
   /// underneath it on a narrow one.
-  final List<Metric> secondary;
+  final List<HeadlineFigure> secondary;
 
   @override
   Widget build(BuildContext context) {
