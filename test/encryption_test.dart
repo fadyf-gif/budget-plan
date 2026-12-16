@@ -309,7 +309,8 @@ void main() {
   test('an older encrypted database is copied before its schema is upgraded',
       () async {
     final keyHex = await encryption.prepare(path);
-    var store = await Store.open(factory: factory, path: path, keyHex: keyHex);
+    final store =
+        await Store.open(factory: factory, path: path, keyHex: keyHex);
     await store.setSetting('household_name', 'The Testers');
     await store.close();
     // Put the file back to the schema the previous release wrote.
@@ -326,16 +327,23 @@ void main() {
     expect(await headerOf(copy.path), isNot(_magic),
         reason: 'the copy is encrypted as well');
 
-    store = await Store.open(factory: factory, path: path, keyHex: keyHex);
-    expect(store.data.name, 'The Testers');
-    await store.close();
+    // The copy holds the records, readable only with the same key.
+    final saved = await factory.openDatabase(copy.path,
+        options: OpenDatabaseOptions(
+            singleInstance: false,
+            onConfigure: (db) => applyKey(db, keyHex)));
+    final rows = await saved.rawQuery(
+        "SELECT value FROM settings WHERE key = 'household_name'");
+    await saved.close();
+    expect(rows.single['value'], 'The Testers');
   });
 
   // Leaves a real encrypted database where the build can check it with an
   // independent SQLite tool (see the "Prove the database is encrypted" step
   // in .github/workflows/ci.yml).
   test('writes an encrypted database for independent inspection', () async {
-    final evidence = Directory('build/encryption-evidence');
+    final evidence =
+        Directory('${Directory.current.path}/build/encryption-evidence');
     await evidence.create(recursive: true);
     final target = '${evidence.path}/encrypted.sqlite';
     if (await File(target).exists()) await File(target).delete();

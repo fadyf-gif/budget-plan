@@ -2,12 +2,17 @@
 /// erases the app's data, so only run it on a test machine.
 library;
 
+import 'dart:io';
+
 import 'package:budget_plan/app.dart';
+import 'package:budget_plan/data/encryption.dart';
 import 'package:budget_plan/main.dart';
 import 'package:budget_plan/services/files.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 Future<void> tapOn(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder.first);
@@ -77,6 +82,35 @@ Future<void> goTo(WidgetTester tester, String section) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  /// Checks the real file this device keeps the household's records in, on
+  /// Android and on Windows, not a copy made for the test.
+  testWidgets('the database on this device is encrypted', (tester) async {
+    final store = await openDeviceStore();
+    await store.setSetting('household_name', 'Encryption evidence');
+    await store.close();
+
+    final directory = await getApplicationDocumentsDirectory();
+    final path = p.join(directory.path, 'budget_planner.sqlite');
+    final bytes = await File(path).readAsBytes();
+    expect(bytes.length, greaterThan(0), reason: 'the database exists');
+    expect(String.fromCharCodes(bytes.take(16)),
+        isNot('SQLite format 3\u0000'),
+        reason: 'the file must not start with the plain SQLite header');
+    expect(String.fromCharCodes(bytes).contains('Encryption evidence'), isFalse,
+        reason: 'the household name must not be readable in the file');
+    expect(await databaseState(path), DatabaseState.encrypted);
+
+    // And the key really is in this device's secure storage, not in a file.
+    final stored = await const DeviceSecrets().read(databaseKeyName);
+    expect(isValidDatabaseKey(stored), isTrue);
+    for (final entry in await directory.list().toList()) {
+      if (entry is! File) continue;
+      final text = String.fromCharCodes(await entry.readAsBytes());
+      expect(text.contains(stored!), isFalse,
+          reason: '${entry.path} must not hold the key');
+    }
+  });
 
   testWidgets('set up, edit, restart and keep everything', (tester) async {
     var store = await openDeviceStore();
