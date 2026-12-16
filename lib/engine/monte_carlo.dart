@@ -221,7 +221,7 @@ MonteCarloResult simulateRetirement(
       ];
 
   RetirementResult runOne(int run, RetirementInput i) => projectRetirement(i,
-      shock: shock, solve: false, returns: path(run), taxFn: tax.call);
+      shock: shock, solve: false, returns: path(run), taxFn: (taxable, _) => tax(taxable));
 
   int successesAt(RetirementInput i, int runs) {
     var ok = 0;

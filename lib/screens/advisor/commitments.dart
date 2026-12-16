@@ -16,6 +16,7 @@ import '../../ui/charts.dart';
 import '../../ui/editors.dart';
 import '../../ui/widgets.dart';
 import 'common.dart';
+import 'monte_carlo_panel.dart';
 
 class RetirementView extends StatelessWidget {
   const RetirementView(this.p, {super.key});
@@ -134,6 +135,8 @@ class RetirementView extends StatelessWidget {
                 rateText(result.averageTaxRateBps)),
           ]),
         ),
+        gap,
+        MonteCarloPanel(input: input),
         gap,
         Panel(
           title: 'Scenarios and retirement age',
