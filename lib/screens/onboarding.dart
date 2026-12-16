@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../engine/planning.dart';
 import '../data/models.dart';
 import '../ui/adviser_editors.dart';
 import '../ui/editors.dart';
@@ -51,12 +52,65 @@ class _OnboardingState extends State<Onboarding> {
     _Step('Everyday spending',
         'Rough monthly amounts are enough. No need to record every purchase.',
         (_) => const [EverydayEstimates()]),
-    _Step('Goals', 'What you are working towards decides what to set aside.',
-        _goals),
     _Step('Planning ahead',
         'These shape the Financial Advisor. Every one can be skipped.',
         _planning),
+    _Step('Goals',
+        'Goals are proposed from what you entered. Accept, change, postpone or remove each one.',
+        _goals),
+    _Step('Review',
+        'Check what the planner knows. Anything missing can be added later from the same screens.',
+        _review),
   ];
+
+  bool _restored = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_restored) return;
+    _restored = true;
+    // Resume where the household left off.
+    final saved = int.tryParse(
+        AppScope.store(context).data.settings['onboarding_step'] ?? '');
+    if (saved != null && saved >= 0 && saved < _steps.length) _index = saved;
+  }
+
+  void _go(int index) {
+    setState(() => _index = index);
+    AppScope.store(context).setSetting('onboarding_step', '$index');
+  }
+
+  List<Widget> _review(BuildContext context) {
+    final store = AppScope.store(context);
+    final p = Planning(store.data, store.today);
+    final data = store.data;
+    final adults = data.members.where((m) => m.role != MemberRole.dependant);
+    final lines = <String>[
+      '${data.members.length} ${data.members.length == 1 ? 'person' : 'people'}: ${adults.length} ${adults.length == 1 ? 'adult' : 'adults'}, ${data.members.length - adults.length} dependant ${data.members.length - adults.length == 1 ? 'child' : 'children'}.',
+      '${data.incomes.length} ${data.incomes.length == 1 ? 'income' : 'incomes'}, ${data.openAccounts.length} ${data.openAccounts.length == 1 ? 'account' : 'accounts'} and debts, ${data.recurring.length} regular ${data.recurring.length == 1 ? 'bill' : 'bills'}.',
+      '${p.mortgages.length} ${p.mortgages.length == 1 ? 'mortgage' : 'mortgages'}.',
+      '${data.goals.length} active ${data.goals.length == 1 ? 'goal' : 'goals'}, ${data.proposedGoals.length} still proposed.',
+    ];
+    return [
+      Panel(
+        title: 'What the planner has',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final l in lines) Text('• $l')],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        title: p.missing.isEmpty ? 'Nothing important is missing' : 'Still missing',
+        note: 'Nothing here is guessed. Figures that need it are left out or marked until you add it. You can edit any of this later without starting again.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final m in p.missing) Text('• $m')],
+        ),
+      ),
+    ];
+  }
 
   /// Only the questions that apply to this household.
   List<Widget> _planning(BuildContext context) {
@@ -334,8 +388,11 @@ class _OnboardingState extends State<Onboarding> {
     ];
   }
 
-  Future<void> _finish() =>
-      AppScope.store(context).setSetting('onboarded', '1');
+  Future<void> _finish() async {
+    final store = AppScope.store(context);
+    await store.syncSuggestedGoals();
+    await store.setSetting('onboarded', '1');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -369,16 +426,16 @@ class _OnboardingState extends State<Onboarding> {
             children: [
               if (_index > 0)
                 OutlinedButton(
-                    onPressed: () => setState(() => _index--),
+                    onPressed: () => _go(_index - 1),
                     child: const Text('Back')),
               const Spacer(),
               if (!last)
                 TextButton(
-                    onPressed: () => setState(() => _index++),
+                    onPressed: () => _go(_index + 1),
                     child: const Text('Skip')),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: last ? _finish : () => setState(() => _index++),
+                onPressed: last ? _finish : () => _go(_index + 1),
                 child: Text(last ? 'See my overview' : 'Next'),
               ),
             ],
