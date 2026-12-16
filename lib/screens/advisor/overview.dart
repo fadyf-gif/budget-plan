@@ -69,10 +69,8 @@ class _SummaryViewState extends State<SummaryView> {
           ),
           gap,
         ],
-        Row(children: [
-          Expanded(
-              child: Text('What to do, in order',
-                  style: context.text.titleLarge)),
+        Text('What to do, in order', style: context.text.titleLarge),
+        Wrap(children: [
           TextButton.icon(
             onPressed:
                 actions.isEmpty ? null : () => _saveReview(context, actions),
