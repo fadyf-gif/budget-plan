@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
 import '../data/models.dart';
+import '../engine/advisor.dart';
+import '../engine/assumptions.dart';
 import '../engine/household.dart';
 import '../engine/insights.dart';
 import '../engine/occurrences.dart';
-import '../engine/assumptions.dart';
+import '../engine/planning.dart';
 import '../ui/assumptions_view.dart';
-import '../ui/due_review.dart';
 import '../ui/breakdown.dart';
-import '../ui/premium.dart';
 import '../ui/charts.dart';
+import '../ui/due_review.dart';
+import '../ui/premium.dart';
 import '../ui/editors.dart';
 import '../ui/prompts.dart';
 import '../ui/scope.dart';
@@ -89,6 +91,8 @@ class _OverviewPageState extends State<OverviewPage> {
       ];
     }
     final upcoming = data.upcoming(today, days: 14);
+    final advice = recommendations(Planning.of(data, today));
+    final headline = advice.isEmpty ? null : advice.first;
 
     final (standing, standingColour) = switch ((
       data.openAccounts.isEmpty,
@@ -239,6 +243,28 @@ class _OverviewPageState extends State<OverviewPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => widget.go(item.section),
                   ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (headline != null) ...[
+          FeatureCard(
+            eyebrow: '${headline.severity.label} · ${niceDate(today)}',
+            title: headline.title,
+            action: FilledButton(
+              onPressed: () => widget.go(Section.advisor),
+              child: const Text('See the reasoning'),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(headline.why),
+                if (headline.impact.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(headline.impact),
+                ],
               ],
             ),
           ),
