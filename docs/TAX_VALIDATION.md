@@ -24,10 +24,10 @@ environment cannot reach those tools.
 | 1 | Single, employment $90,000, 2026 | 1,125,160 / 578,196 (CPP 423,045, CPP2 41,600, EI 112,307) | `payroll_test` | 5 cents | Pass |
 | 2 | Same with $10,000 RRSP deduction | 920,160 / 486,696 | `payroll_test` | 5 cents | Pass |
 | 3 | Employment $150,000, 2026 | 2,530,214 / 1,460,845 | `payroll_test` | 5 cents | Pass |
-| 4 | Employment at first federal bracket top, 2027 ($60,044) | 523,446 / 293,130 | `payroll_test` | 5 cents | Pass |
-| 5 | Retiree, $40,000 pension/RRIF income only, 2026 | 329,672 / 181,406 | `couple_test` (one-person tax) | tight | Pass |
-| 6 | Retiree, $18,000 income only (no age or pension credit applied) | 21,672 / 0 | reference only | – | See limits |
-| 7 | Couple, unequal incomes | each person taxed separately; no income shared unless splitting is chosen | `couple_test` | exact | Pass |
+| 4 | Employment $40,000, 2027 | 263,568 / 166,120 (CPP 209,875, EI 65,600) | `payroll_test` | 5 cents | Pass |
+| 5 | Retiree, pension $40,000 + CPP $12,000 + OAS $8,000 = $60,000 other income, 2026 | combined fed + Ont 941,724 | `couple_test` ("tax on one person matches the independent reference") | 15 cents | Pass |
+| 6 | Retiree with only $18,000 income (reference: fed 21,672 / Ont 0, no age or pension credit applied) | 21,672 / 0 | reference only, not asserted in Dart | – | Not tested |
+| 7 | Couple, unequal incomes | each person taxed separately; no income shared unless splitting is chosen | `couple_test` (separate-person tests) | exact | Pass |
 | 8 | Employment with CPP/CPP2/EI | rates, maximums and YAMPE per year | `payroll_test` | 5 cents | Pass |
 | 9 | RRSP withdrawal | taxed as ordinary income, never split | `couple_test` | exact | Pass |
 | 10 | RRIF minimum (factor × January balance, from 71) | CRA factor table | `tax_planning_test` | exact | Pass |
