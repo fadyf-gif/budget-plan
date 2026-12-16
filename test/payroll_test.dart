@@ -43,6 +43,7 @@ const vectors = [
 ];
 
 void main() {
+  creditTests();
   test('matches the independent reference within five cents', () {
     for (final v in vectors) {
       final r = PayrollEngine.calculate(
@@ -126,5 +127,110 @@ void main() {
         throwsArgumentError);
     expect(PayrollEngine.calculate(const PayInput(), year: 2040).year, 2027);
     expect(PayrollEngine.calculate(const PayInput(), year: 2020).year, 2026);
+  });
+}
+
+/// The age amount and the pension income amount, against
+/// tool/tax_reference.py (calc_with_credits), which applies CRA lines 30100
+/// and 31400 independently of the Dart code.
+///
+/// Columns: year, other income, age at year end, eligible pension income,
+/// federal tax, Ontario tax — all in cents.
+const creditCases = [
+  [2026, 6000000, 70, 4000000, 490835, 313388],
+  [2026, 6000000, 60, 4000000, 591272, 313388],
+  [2026, 6000000, 70, 0, 518835, 322452],
+  [2026, 9500000, 70, 2000000, 1281835, 648638],
+  [2027, 6000000, 70, 4000000, 469380, 307181],
+  [2027, 4000000, 66, 1200000, 163422, 170775],
+  [2026, 12000000, 70, 5000000, 1837525, 980610],
+];
+
+void creditTests() {
+  group('age and pension credits', () {
+    test('match the independent reference within five cents', () {
+      for (final c in creditCases) {
+        final result = PayrollEngine.calculate(
+            PayInput(
+              otherTaxableCents: c[1],
+              ageAtYearEnd: c[2],
+              eligiblePensionCents: c[3],
+            ),
+            year: c[0]);
+        expect(result.federalTaxCents, closeTo(c[4], 5),
+            reason: 'federal, case $c');
+        expect(result.ontarioTaxCents, closeTo(c[5], 5),
+            reason: 'Ontario, case $c');
+      }
+    });
+
+    test('the age amount starts at 65 and not before', () {
+      int tax(int age) => PayrollEngine.calculate(
+              PayInput(otherTaxableCents: 6000000, ageAtYearEnd: age),
+              year: 2026)
+          .incomeTaxCents;
+      expect(tax(64), tax(30), reason: 'nothing before 65');
+      expect(tax(65), lessThan(tax(64)));
+      expect(tax(80), tax(65), reason: 'it does not grow with age');
+    });
+
+    test('the age amount fades out as income rises', () {
+      int claimed(int income) {
+        final with65 = PayrollEngine.calculate(
+                PayInput(otherTaxableCents: income, ageAtYearEnd: 70),
+                year: 2026)
+            .incomeTaxCents;
+        final without = PayrollEngine.calculate(
+                PayInput(otherTaxableCents: income, ageAtYearEnd: 40),
+                year: 2026)
+            .incomeTaxCents;
+        return without - with65;
+      }
+
+      // Below the threshold the whole amount is claimed; well above it,
+      // nothing is.
+      expect(claimed(4000000), greaterThan(claimed(6000000)));
+      expect(claimed(6000000), greaterThan(claimed(9000000)));
+      expect(claimed(12000000), 0, reason: 'fully phased out');
+      expect(claimed(4000000), claimed(4500000),
+          reason: 'unreduced below the threshold');
+    });
+
+    test('CPP and OAS never earn the pension income amount', () {
+      // The caller decides what is eligible; the engine claims only what it
+      // is given, so a retiree whose only income is CPP and OAS gets none.
+      final none = PayrollEngine.calculate(
+          PayInput(otherTaxableCents: 2400000, ageAtYearEnd: 70), year: 2026);
+      final some = PayrollEngine.calculate(
+          PayInput(
+              otherTaxableCents: 2400000,
+              ageAtYearEnd: 70,
+              eligiblePensionCents: 2400000),
+          year: 2026);
+      expect(some.incomeTaxCents, lessThan(none.incomeTaxCents));
+    });
+
+    test('the pension amount is capped at the eligible income', () {
+      int tax(int pension) => PayrollEngine.calculate(
+              PayInput(
+                  otherTaxableCents: 6000000,
+                  ageAtYearEnd: 70,
+                  eligiblePensionCents: pension),
+              year: 2026)
+          .incomeTaxCents;
+      // $2,000 federally, $1,795 in Ontario: more pension changes nothing.
+      expect(tax(500000), tax(200000));
+      expect(tax(100000), greaterThan(tax(200000)));
+      expect(tax(0), greaterThan(tax(100000)));
+    });
+
+    test('a working-age earner is unaffected', () {
+      final before = PayrollEngine.calculate(
+          const PayInput(employmentCents: 9000000), year: 2026);
+      final after = PayrollEngine.calculate(
+          const PayInput(employmentCents: 9000000, ageAtYearEnd: 45),
+          year: 2026);
+      expect(after.incomeTaxCents, before.incomeTaxCents);
+    });
   });
 }

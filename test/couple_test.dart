@@ -70,11 +70,14 @@ void main() {
   rules();
   test('tax on one person matches the independent reference', () {
     // Pension 40,000 + CPP 12,000 + OAS 8,000 = 60,000, below the OAS
-    // threshold. Reference tax on 60,000 other income: 941,724.
+    // threshold. The person is 67 at year end, so the age amount applies,
+    // and 40,000 of workplace pension qualifies for the pension income
+    // amount. Reference (tool/tax_reference.py, calc_with_credits):
+    // federal 490,835 + Ontario 313,388 = 804,223.
     final out = simulateCouple(
         plan([person(pension: 4000000, cpp: 1200000, oas: 800000)]),
         WithdrawalStrategy.nonRegisteredFirst);
-    expect(out.years.first.taxCents, closeTo(941724, 15));
+    expect(out.years.first.taxCents, closeTo(804223, 15));
     expect(out.totalOasRecoveryCents, 0);
   });
 
@@ -84,19 +87,21 @@ void main() {
       person(name: 'B'),
     ];
     final off = simulateCouple(plan(people), WithdrawalStrategy.rrspFirst);
-    // A pays all the tax on 60,000: 941,724; B pays nothing.
-    expect(off.taxByPerson[0], closeTo(941724, 15));
+    // A pays all the tax on 60,000: 804,223 with the credits; B pays none.
+    expect(off.taxByPerson[0], closeTo(804223, 15));
     expect(off.taxByPerson[1], 0);
     expect(off.years.first.movedBySplitCents, 0);
 
     final on = simulateCouple(
         plan(people, split: true), WithdrawalStrategy.rrspFirst);
-    // Reference (tool/tax_reference.py), combined tax by amount moved:
-    // 0 -> 941,724; 12,000 -> 663,478; 18,000 -> 570,850; 24,000 -> 600,761;
-    // 30,000 -> 611,156. The Ontario tax reduction makes an even split
-    // worse than moving 18,000, and the model finds that.
-    expect(on.years.first.movedBySplitCents, 1800000);
-    expect(on.totalTaxCents, closeTo(570850, 30));
+    // Reference (tool/tax_reference.py, calc_with_credits), combined tax by
+    // amount moved: 0 -> 804,223; 12,000 -> 500,776; 18,000 -> 383,187;
+    // 24,000 -> 310,969; 30,000 -> 279,174. Once each spouse can claim an
+    // age amount and a pension income amount of their own, moving the full
+    // half is best, and the model finds that. Before the credits were
+    // modelled the same case stopped at 18,000.
+    expect(on.years.first.movedBySplitCents, 3000000);
+    expect(on.totalTaxCents, closeTo(279174, 30));
     expect(on.totalTaxCents, lessThan(off.totalTaxCents));
   });
 
@@ -166,8 +171,10 @@ void main() {
     final out = simulateCouple(plan(people, spending: 1000000),
         WithdrawalStrategy.rrspFirst);
     // Year 1 B has nothing; after A dies B gets 60% of 40,000 = 24,000.
+    // Reference for 24,000 of pension at 72 in 2027: federal 0 (the credits
+    // cover it), Ontario 52,751.
     expect(out.years[0].taxCents, greaterThan(0));
-    expect(out.years[1].taxCents, closeTo(incomeTaxOn(2400000, 2027), 20));
+    expect(out.years[1].taxCents, closeTo(52751, 20));
   });
 
   test('fixed-return surplus is not lost when no RRSP is drawn', () {
