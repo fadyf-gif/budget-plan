@@ -11,10 +11,12 @@
 ///   median path sits close to the deterministic projection.
 /// - Volatility is the standard deviation of the yearly log return. It is an
 ///   assumption, not a measurement; the household can change it.
-/// - Inflation, CPP, OAS, pensions and spending are not random.
-/// - Returns are independent from year to year. Real markets show clusters of
-///   bad years and fatter tails than a lognormal curve, so the tail results
-///   are optimistic.
+/// - CPP, OAS, pensions and spending are not random. Inflation is fixed
+///   unless an inflation variability is set.
+/// - Returns are independent from year to year unless volatility
+///   clustering is on (calm and turbulent regimes that persist). Even then
+///   real crashes can be deeper and longer than this model, so results are
+///   estimates, not guarantees.
 /// - The same random numbers are reused when spending changes, so success
 ///   rates always fall as spending rises.
 library;
@@ -54,6 +56,8 @@ class MonteCarloSettings {
     this.seed = 20260101,
     this.volatilityBps = equityVolatilityBps,
     this.targetSuccessPct = 90,
+    this.volatilityClustering = false,
+    this.inflationVolBps = 0,
   });
 
   final int runs;
@@ -65,12 +69,28 @@ class MonteCarloSettings {
   /// Success rate used when solving for sustainable spending.
   final int targetSuccessPct;
 
+  /// Markets alternate between calm and turbulent stretches. When on, each
+  /// year is calm or turbulent (turbulent volatility is twice calm), the
+  /// state persists from year to year, and the two are scaled so the
+  /// long-run average variance equals [volatilityBps] squared. This
+  /// produces clusters of bad years and fatter tails than independent
+  /// draws, with the same average return and volatility.
+  final bool volatilityClustering;
+
+  /// Standard deviation of yearly inflation around the planned rate, basis
+  /// points. Zero keeps inflation fixed. It lowers or raises the real
+  /// return in the years it hits.
+  final int inflationVolBps;
+
   void validate() {
     if (runs < 10 || runs > 100000) {
       throw ArgumentError('Runs must be between 10 and 100,000.');
     }
     if (volatilityBps < 0 || volatilityBps > 10000) {
       throw ArgumentError('Volatility must be between 0% and 100%.');
+    }
+    if (inflationVolBps < 0 || inflationVolBps > 1000) {
+      throw ArgumentError('Inflation variability must be between 0% and 10%.');
     }
     if (targetSuccessPct < 50 || targetSuccessPct > 99) {
       throw ArgumentError('Target success must be between 50% and 99%.');
@@ -177,6 +197,59 @@ class TaxCurve {
   }
 }
 
+/// Real (after inflation) return for every year of every run. The first
+/// stream of random numbers is the same whatever the options, so turning
+/// clustering or inflation variability on or off changes only what it should.
+List<List<double>> buildReturnPaths({
+  required MonteCarloSettings settings,
+  required int nominalReturnBps,
+  required int inflationBps,
+  required int years,
+}) {
+  final random = math.Random(settings.seed);
+  final draws = <List<double>>[
+    for (var r = 0; r < settings.runs; r++)
+      [for (var y = 0; y < years; y++) _normal(random)],
+  ];
+  final median = math.log(1 + nominalReturnBps / 10000);
+  final sigma = settings.volatilityBps / 10000;
+  final inflation = 1 + inflationBps / 10000;
+
+  // Calm and turbulent regimes: P(calm stays calm) 0.9, P(turbulent stays
+  // turbulent) 0.6, so 20% of years are turbulent in the long run.
+  const calmStays = 0.9, turbulentStays = 0.6;
+  const turbulentShare = 0.2, ratio = 2.0;
+  final calmSigma = sigma /
+      math.sqrt(1 + (ratio * ratio - 1) * turbulentShare);
+  final extra = math.Random(settings.seed ^ 0x5bd1e995);
+
+  return [
+    for (var r = 0; r < settings.runs; r++)
+      () {
+        var turbulent = extra.nextDouble() < turbulentShare;
+        return [
+          for (var y = 0; y < years; y++)
+            () {
+              if (settings.volatilityClustering) {
+                final u = extra.nextDouble();
+                turbulent = turbulent ? u < turbulentStays : u >= calmStays;
+              }
+              final s = !settings.volatilityClustering
+                  ? sigma
+                  : (turbulent ? calmSigma * ratio : calmSigma);
+              final infl = settings.inflationVolBps == 0
+                  ? inflation
+                  : inflation *
+                      (1 +
+                          settings.inflationVolBps / 10000 * _normal(extra))
+                          .clamp(0.9, 1.2);
+              return math.exp(median + s * draws[r][y]) / infl - 1;
+            }(),
+        ];
+      }(),
+  ];
+}
+
 double _normal(math.Random random) {
   // Box-Muller; 1 - nextDouble() keeps the argument of log above zero.
   final u1 = 1 - random.nextDouble();
@@ -207,18 +280,13 @@ MonteCarloResult simulateRetirement(
   final years = horizon + input.retirementYears;
   final tax = TaxCurve(input.year);
 
-  final random = math.Random(settings.seed);
-  final draws = <List<double>>[
-    for (var r = 0; r < settings.runs; r++)
-      [for (var y = 0; y < years; y++) _normal(random)],
-  ];
-  final median = math.log(1 + input.nominalReturnBps / 10000);
-  final sigma = settings.volatilityBps / 10000;
-  final inflation = 1 + input.inflation / 10000;
-  List<double> path(int run) => [
-        for (var y = 0; y < years; y++)
-          math.exp(median + sigma * draws[run][y]) / inflation - 1,
-      ];
+  final paths = buildReturnPaths(
+    settings: settings,
+    nominalReturnBps: input.nominalReturnBps,
+    inflationBps: input.inflation,
+    years: years,
+  );
+  List<double> path(int run) => paths[run];
 
   RetirementResult runOne(int run, RetirementInput i) => projectRetirement(i,
       shock: shock, solve: false, returns: path(run), taxFn: (taxable, _) => tax(taxable));

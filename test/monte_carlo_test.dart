@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:budget_plan/engine/monte_carlo.dart';
 import 'package:budget_plan/engine/payroll.dart';
 import 'package:budget_plan/engine/retirement.dart';
@@ -24,6 +26,7 @@ RetirementInput household({int spending = 200000, int return_ = 500}) =>
 const quick = MonteCarloSettings(runs: 600);
 
 void main() {
+  clusteringTests();
   test('zero volatility reproduces the deterministic projection', () {
     final input = household();
     final fixed = projectRetirement(input, solve: false);
@@ -171,5 +174,89 @@ void main() {
         () => simulateRetirement(input,
             settings: const MonteCarloSettings(targetSuccessPct: 100)),
         throwsArgumentError);
+  });
+}
+
+void clusteringTests() {
+  group('volatility clustering and inflation variability', () {
+    List<List<double>> paths(MonteCarloSettings s) => buildReturnPaths(
+        settings: s, nominalReturnBps: 650, inflationBps: 200, years: 30);
+
+    test('switched off, nothing changes from the independent model', () {
+      const base = MonteCarloSettings(runs: 200);
+      final a = paths(base);
+      final b = paths(const MonteCarloSettings(
+          runs: 200, volatilityClustering: false, inflationVolBps: 0));
+      expect(a, b);
+    });
+
+    double meanOf(Iterable<double> v) => v.reduce((a, b) => a + b) / v.length;
+
+    test('clustering keeps average volatility but makes bad years cluster', () {
+      const runs = 3000;
+      final off = paths(const MonteCarloSettings(runs: runs));
+      final on = paths(
+          const MonteCarloSettings(runs: runs, volatilityClustering: true));
+      double sd(List<List<double>> p) {
+        final all = [for (final r in p) ...r];
+        final m = meanOf(all);
+        return math.sqrt(meanOf(all.map((x) => (x - m) * (x - m))));
+      }
+
+      // Long-run volatility within 5% of each other.
+      expect(sd(on) / sd(off), closeTo(1, 0.05));
+      // Lag-1 correlation of squared deviations: ~0 when independent,
+      // clearly positive with clusters.
+      double lag1(List<List<double>> p) {
+        final all = [for (final r in p) ...r];
+        final m = meanOf(all);
+        final sq = [
+          for (final r in p) [for (final x in r) (x - m) * (x - m)]
+        ];
+        final mean = meanOf([for (final r in sq) ...r]);
+        var num = 0.0, den = 0.0;
+        for (final r in sq) {
+          for (var i = 1; i < r.length; i++) {
+            num += (r[i] - mean) * (r[i - 1] - mean);
+          }
+          for (final x in r) {
+            den += (x - mean) * (x - mean);
+          }
+        }
+        return num / den;
+      }
+
+      expect(lag1(off).abs(), lessThan(0.03));
+      expect(lag1(on), greaterThan(0.05));
+      // Fatter tails: excess kurtosis rises.
+      double kurt(List<List<double>> p) {
+        final all = [for (final r in p) ...r];
+        final m = meanOf(all);
+        final v = meanOf(all.map((x) => math.pow(x - m, 2).toDouble()));
+        return meanOf(all.map((x) => math.pow(x - m, 4).toDouble())) / (v * v);
+      }
+
+      expect(kurt(on), greaterThan(kurt(off) + 0.2));
+    });
+
+    test('inflation variability widens the spread and keeps the average', () {
+      final fixed = paths(const MonteCarloSettings(runs: 2000));
+      final varying =
+          paths(const MonteCarloSettings(runs: 2000, inflationVolBps: 200));
+      double sd(List<List<double>> p) {
+        final all = [for (final r in p) ...r];
+        final m = meanOf(all);
+        return math.sqrt(meanOf(all.map((x) => (x - m) * (x - m))));
+      }
+
+      expect(sd(varying), greaterThan(sd(fixed)));
+      expect(meanOf([for (final r in varying) ...r]),
+          closeTo(meanOf([for (final r in fixed) ...r]), 0.01));
+    });
+
+    test('rejects out-of-range inflation variability', () {
+      expect(() => const MonteCarloSettings(inflationVolBps: 2000).validate(),
+          throwsArgumentError);
+    });
   });
 }

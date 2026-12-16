@@ -40,6 +40,8 @@ class _MonteCarloPanelState extends State<MonteCarloPanel> {
 
   int get _equity => _equityPct ?? _saved('mc_equity_pct') ?? 100;
   int get _targetPct => _target ?? _saved('mc_target_pct') ?? 90;
+  bool get _clustering => (_saved('mc_clustering') ?? 1) == 1;
+  int get _inflationVol => _saved('mc_infl_vol') ?? 100;
 
   int? _saved(String key) => AppScope.store(context).data.intSetting(key);
 
@@ -48,9 +50,10 @@ class _MonteCarloPanelState extends State<MonteCarloPanel> {
 
   Future<void> _simulate() async {
     final settings = MonteCarloSettings(
-      runs: 3000,
       volatilityBps: portfolioVolatilityBps(_equity),
       targetSuccessPct: _targetPct,
+      volatilityClustering: _clustering,
+      inflationVolBps: _inflationVol,
     );
     setState(() {
       _running = true;
@@ -76,7 +79,7 @@ class _MonteCarloPanelState extends State<MonteCarloPanel> {
     return Panel(
       title: 'Monte Carlo: how likely is the money to last?',
       note:
-          'Runs your plan 3,000 times with a different random return each year. '
+          'Runs your plan 5,000 times with a different random return each year. '
           'A forecast of likelihood, not a promise.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -102,6 +105,36 @@ class _MonteCarloPanelState extends State<MonteCarloPanel> {
           Text(
               'Assumed volatility ${rateText(volatility)} a year; the return '
               'stays at ${rateText(input.nominalReturnBps)} a year, as in the projection above.',
+              style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 10),
+          Text('Market behaviour',
+              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilterChip(
+              label: const Text('Bad years come in clusters'),
+              selected: _clustering,
+              onSelected: (v) {
+                setState(() => _result = null);
+                _remember('mc_clustering', v ? 1 : 0);
+              },
+            ),
+            for (final bps in const [0, 100, 200])
+              ChoiceChip(
+                label: Text(bps == 0
+                    ? 'Inflation fixed'
+                    : 'Inflation varies ±${rateText(bps)}'),
+                selected: bps == _inflationVol,
+                onSelected: (_) {
+                  setState(() => _result = null);
+                  _remember('mc_infl_vol', bps);
+                },
+              ),
+          ]),
+          const SizedBox(height: 4),
+          Text(
+              'Clusters: calm and turbulent stretches alternate, so several poor years in a row are more likely than with independent draws. '
+              'Inflation variability changes the real return in the years it hits. Both are assumptions, not forecasts.',
               style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 10),
           Text('Spending found for this chance of success',
