@@ -332,3 +332,33 @@ The working database is now encrypted on Android and on Windows.
   on a real Android device and on Windows.
 
 Full detail and the limitations are in `docs/DATA_SECURITY.md`.
+
+## Brief 10: closing the remaining gaps
+
+Audit findings and what was done about them are in the final report. The code
+changes:
+
+* **Financial assumptions register** (`lib/engine/assumptions.dart`, schema
+  v15): every tax, benefit and market figure the engines use, with its value,
+  the year it applies to, what it affects, its source, a status, the date it
+  was last checked on this device, its next review date, and a full history
+  of changes. See `docs/ASSUMPTIONS.md`.
+* **Review reminders** on the dashboard and on the assumptions screen, with
+  record-a-review, acknowledge and postpone, and a 6/12/24-month interval. An
+  acknowledged reminder stays away until its next date.
+* **Stale-data protection**: `TaxTable.borrowedNoteFor` names any year that
+  has no published table in this build and says which way the error runs, and
+  `Planning.staleFigures` carries that and every overdue or superseded figure
+  beside the numbers people read. A figure the household recorded that the app
+  cannot yet use is warned about rather than silently ignored.
+* **Planning assumptions are wired through**: inflation, long-term return and
+  share volatility are read from the register, so editing one changes
+  projections, goal funding and the Monte Carlo spread. Statutory figures stay
+  in the validated tables and are review-only, which is stated on screen and
+  in the docs.
+* **Offline enforcement** (`test/offline_test.dart`): fails if a package that
+  can open a connection is added, or if any file under `lib/` mentions an
+  HTTP client, socket, web socket or address lookup.
+* **Independent Monte Carlo reference** (`tool/monte_carlo_reference.py`): the
+  return process and ruin rate cross-checked against a separate Python
+  implementation with its own random numbers.
