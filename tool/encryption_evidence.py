@@ -20,6 +20,9 @@ def main() -> int:
     if not os.path.exists(PATH):
         print(f'{PATH} is missing; run flutter test first.', file=sys.stderr)
         return 1
+    version = os.path.join(os.path.dirname(PATH), 'cipher_version.txt')
+    if os.path.exists(version):
+        print('SQLCipher library loaded by the app:', open(version).read())
     data = open(PATH, 'rb').read()
     print(f'{PATH}: {len(data)} bytes')
     print('First 16 bytes:', data[:16].hex(' '))

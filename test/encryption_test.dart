@@ -78,6 +78,24 @@ void main() {
     expect(version, isNotEmpty);
     // 4.x is the line that uses AES-256 with per-page HMAC.
     expect(version, startsWith('4.'));
+    // Recorded so the build log names the library it actually loaded.
+    final evidence =
+        Directory('${Directory.current.path}/build/encryption-evidence');
+    await evidence.create(recursive: true);
+    await File('${evidence.path}/cipher_version.txt').writeAsString(version);
+  });
+
+  test('older unencrypted pre-upgrade copies are converted too', () async {
+    await makePlainDatabase();
+    // What earlier releases left beside the database.
+    final stale = File('$path.v13-backup');
+    await File(path).copy(stale.path);
+    expect(await headerOf(stale.path), _magic);
+
+    await encryption.prepare(path);
+    expect(await headerOf(stale.path), isNot(_magic),
+        reason: 'the older copy must not stay readable');
+    expect(await fileHolds(stale.path, 'The Testers'), isFalse);
   });
 
   test('a fresh database is encrypted and holds no readable records',

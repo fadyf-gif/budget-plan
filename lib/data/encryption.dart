@@ -283,6 +283,7 @@ class DatabaseEncryption {
         if (await file.exists()) await file.delete();
       }
       _note('The encrypted database is in place.');
+      await _encryptOldBackups(path, keyHex);
     } catch (e) {
       // Put everything back exactly as it was.
       if (await working.exists()) await working.delete();
@@ -293,6 +294,29 @@ class DatabaseEncryption {
       throw DatabaseEncryptionError(
           'Your data could not be encrypted, so it was left exactly as it '
           'was and nothing was changed. ($e)');
+    }
+  }
+
+  /// Releases before encryption kept a copy of the database before each
+  /// schema upgrade. Those copies hold the same records in the clear, so they
+  /// are converted as well rather than deleted.
+  Future<void> _encryptOldBackups(String path, String keyHex) async {
+    final folder = Directory(File(path).parent.path);
+    final name = path.split(Platform.pathSeparator).last;
+    for (final entry in await folder.list().toList()) {
+      if (entry is! File) continue;
+      final found = entry.path.split(Platform.pathSeparator).last;
+      if (!found.startsWith('$name.v') || !found.endsWith('-backup')) continue;
+      if (await databaseState(entry.path) != DatabaseState.plain) continue;
+      try {
+        await encryptInPlace(path: entry.path, keyHex: keyHex);
+        _note('An older unencrypted copy was converted: $found');
+      } catch (_) {
+        // A copy from an older schema may not open at all. It is left where
+        // it is rather than risking the household's only fallback.
+        _note('An older copy could not be converted and was left alone: '
+            '$found');
+      }
     }
   }
 
@@ -374,7 +398,15 @@ Future<void> applyKey(DatabaseExecutor db, String? keyHex) async {
     throw DatabaseEncryptionError('The database key is not in the expected '
         'form, so nothing was opened or changed.');
   }
-  await db.execute(keyPragma(keyHex));
+  try {
+    await db.execute(keyPragma(keyHex));
+  } catch (e) {
+    // The driver puts the failing statement in its message, and that
+    // statement holds the key, so the original is never passed on.
+    throw DatabaseEncryptionError(
+        'Your data could not be unlocked on this device, so nothing was '
+        'changed.');
+  }
   if (await cipherVersion(db) == '') {
     throw DatabaseEncryptionError(
         'This build does not include the encrypted database library, so your '
