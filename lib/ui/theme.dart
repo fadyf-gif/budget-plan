@@ -113,6 +113,7 @@ class _Tones {
     this.positive,
     this.radius = 14,
     this.serifHeadings = false,
+    this.series,
   });
 
   final Color background, surface, ink, primary, onPrimary, accent;
@@ -130,6 +131,10 @@ class _Tones {
   /// True where headings are set in a serif, the way a printed financial
   /// report sets them.
   final bool serifHeadings;
+
+  /// Chart colours, where the palette names its own rather than borrowing
+  /// the accent, which it may already be using for something else.
+  final List<Color>? series;
 }
 
 const _light = {
@@ -152,6 +157,18 @@ const _light = {
     positive: Color(0xFF426B59),
     radius: 5,
     serifHeadings: true,
+    // Navy, forest, bronze and slate: earthy and architectural, each plainly
+    // different from the others by eye as well as by lightness.
+    series: [
+      Color(0xFF14263D),
+      Color(0xFF426B59),
+      Color(0xFF8C6D46),
+      Color(0xFF6E8CA6),
+      Color(0xFF7A5C72),
+      Color(0xFF4F7E78),
+      Color(0xFFA3824F),
+      Color(0xFF6F7268),
+    ],
   ),
   // Deep navy against warm cream, with forest green for anything that is
   // doing well and a champagne hairline for the few places that earn it.
@@ -375,18 +392,19 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
         metallic: t.accent,
         radius: radius,
         tint: t.tint ?? t.primary.withValues(alpha: dark ? 0.10 : 0.06),
-        series: [
-          // Navy first, then forest, then quieter companions. No two sit
-          // close enough in hue to be mistaken for one another.
-          dark ? const Color(0xFF9FC2E0) : const Color(0xFF1E3A56),
-          positive,
-          t.accent,
-          dark ? const Color(0xFFD59BB0) : const Color(0xFF955D73),
-          dark ? const Color(0xFFB4A9DD) : const Color(0xFF6A5F96),
-          dark ? const Color(0xFFE0C07A) : const Color(0xFFA4762A),
-          dark ? const Color(0xFF9FCFC4) : const Color(0xFF3E7C70),
-          dark ? const Color(0xFFBFBFB0) : const Color(0xFF77776A),
-        ],
+        series: t.series ??
+            [
+              // Navy first, then forest, then quieter companions. No two sit
+              // close enough in hue to be mistaken for one another.
+              dark ? const Color(0xFF9FC2E0) : const Color(0xFF1E3A56),
+              positive,
+              t.accent,
+              dark ? const Color(0xFFD59BB0) : const Color(0xFF955D73),
+              dark ? const Color(0xFFB4A9DD) : const Color(0xFF6A5F96),
+              dark ? const Color(0xFFE0C07A) : const Color(0xFFA4762A),
+              dark ? const Color(0xFF9FCFC4) : const Color(0xFF3E7C70),
+              dark ? const Color(0xFFBFBFB0) : const Color(0xFF77776A),
+            ],
       ),
     ],
   );

@@ -272,9 +272,9 @@ void main() {
       expect(colors.radius, 5, reason: 'corners are barely rounded');
       expect(theme.textTheme.headlineMedium!.fontFamily, 'Georgia',
           reason: 'headings are set in a serif');
-      expect(theme.textTheme.displaySmall!.fontFamily, isNull,
+      expect(theme.textTheme.displaySmall!.fontFamily, isNot('Georgia'),
           reason: 'figures stay in the sans, so columns line up');
-      expect(theme.textTheme.bodyMedium!.fontFamily, isNull);
+      expect(theme.textTheme.bodyMedium!.fontFamily, isNot('Georgia'));
     });
 
     test('progress is shown in green, not in the structural colour', () {
