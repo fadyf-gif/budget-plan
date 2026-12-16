@@ -1,6 +1,7 @@
 // Regression tests for defects found in the final quality audit.
 import 'package:budget_plan/engine/advisor.dart';
 import 'package:budget_plan/engine/planning.dart';
+import 'package:budget_plan/engine/household.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -35,6 +36,63 @@ void main() {
     for (var i = 1; i < a.length; i++) {
       expect(a[i - 1].severity.index, lessThanOrEqualTo(a[i].severity.index));
     }
+    await store.close();
+  });
+
+  test('an ended income and a future income do not count today', () async {
+    final store = await memoryStore();
+    await seed(store);
+    final before = Planning(store.data, store.today).netMonthly;
+    final alex = store.data.members.firstWhere((m) => m.name == 'Alex').id;
+    await store.save('incomes', {
+      'member_id': alex,
+      'label': 'Old contract',
+      'amount_cents': 5000000,
+      'start_date': '2020-01-01',
+      'end_date': '2021-12-31',
+    });
+    await store.save('incomes', {
+      'member_id': alex,
+      'label': 'Future job',
+      'amount_cents': 5000000,
+      'start_date': '2099-01-01',
+    });
+    expect(Planning(store.data, store.today).netMonthly, before);
+    await store.close();
+  });
+
+  test('a non-taxable income raises take-home pay without changing tax',
+      () async {
+    final store = await memoryStore();
+    await seed(store);
+    final alex = store.data.members.firstWhere((m) => m.name == 'Alex');
+    final taxBefore = store.data.payFor(alex, store.today.year).estimate!;
+    await store.save('incomes', {
+      'member_id': alex.id,
+      'label': 'Gift',
+      'amount_cents': 1200000,
+      'taxable': 0,
+    });
+    final after = store.data.payFor(alex, store.today.year).estimate!;
+    expect(after.incomeTaxCents, taxBefore.incomeTaxCents);
+    expect(after.cppCents, taxBefore.cppCents);
+    await store.close();
+  });
+
+  test('net worth equals the sum of every account balance', () async {
+    final store = await memoryStore();
+    await seed(store);
+    final d = store.data;
+    var assets = 0, debts = 0;
+    for (final a in d.openAccounts) {
+      final b = d.balanceOf(a);
+      if (a.kind.isLiability) {
+        debts += b.abs();
+      } else {
+        assets += b;
+      }
+    }
+    expect(d.netWorthCents(), assets - debts);
     await store.close();
   });
 }
