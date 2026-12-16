@@ -337,5 +337,44 @@ void main() {
       expect(oasRecoveryOn(9780100, 900000, year: 2027), 0);
       expect(oasRecoveryOn(30000000, 900000, year: 2027), 900000);
     });
+
+    // Expected values from tool/oas_reference.py (an independent Python
+    // implementation): [year, net income, OAS, recovery, income tax on net
+    // income less the recovery]. The recovery is deducted from taxable income
+    // and is also payable.
+    test('OAS recovery and tax match the independent reference', () {
+      const cases = [
+        [2026, 8000000, 915000, 0, 1549724],
+        [2026, 9632300, 915000, 15000, 2031581],
+        [2026, 13000000, 915000, 520155, 3068575],
+        [2026, 20000000, 915000, 915000, 6030577],
+        [2026, 11000000, 915000, 220155, 2397583],
+        [2027, 9632300, 915000, 0, 2011823],
+        [2027, 11000000, 915000, 182985, 2383729],
+        [2027, 20000000, 915000, 5957860 - 5957860 + 915000, 5957860],
+      ];
+      for (final c in cases) {
+        final back = oasRecoveryOn(c[1], c[2], year: c[0]);
+        expect(back, closeTo(c[3], 1), reason: '$c recovery');
+        expect(incomeTaxOn(c[1] - back, c[0]), closeTo(c[4], 15),
+            reason: '$c tax');
+      }
+    });
+
+    test('a gain that triggers recovery matches the reference', () {
+      // 2026: other income 90,000 incl. OAS 9,150; sale gain 40,000 of which
+      // 20,000 is taxable, so net income 110,000. Reference: recovery
+      // 2,201.55 and tax on 110,000 - 2,201.55 = 23,975.83, less the tax on
+      // 90,000 (no recovery).
+      final r = capitalGainTax(
+          otherIncomeCents: 9000000,
+          proceedsCents: 5000000,
+          costBaseCents: 1000000,
+          year: 2026,
+          oasCents: 915000);
+      expect(r.oasRecoveryCents, closeTo(220155, 1));
+      final base = incomeTaxOn(9000000, 2026);
+      expect(r.taxCents, closeTo(2397583 - base, 15));
+    });
   });
 }

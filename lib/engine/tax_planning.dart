@@ -76,7 +76,7 @@ class CapitalGainResult {
 }
 
 /// Tax from selling an investment held outside a registered plan.
-/// [otherIncomeCents] is the year's other taxable income. [carriedLossCents]
+/// [otherIncomeCents] is the year's other net income, including any OAS. [carriedLossCents]
 /// is an unused net capital loss from earlier years.
 CapitalGainResult capitalGainTax({
   required int otherIncomeCents,
@@ -107,9 +107,13 @@ CapitalGainResult capitalGainTax({
   final included = mulDivRound(gain, capitalGainsInclusionBps, 10000);
   final used = math.min(included, carriedLossCents);
   final taxable = included - used;
-  final tax = taxOnExtra(otherIncomeCents, taxable, year);
-  final recovery = oasRecoveryOn(otherIncomeCents + taxable, oasCents, year: year) -
-      oasRecoveryOn(otherIncomeCents, oasCents, year: year);
+  // The OAS repayment is deducted from taxable income (CRA line 23500) and
+  // is also tax payable, so ordinary tax is found on income after it.
+  final before = oasRecoveryOn(otherIncomeCents, oasCents, year: year);
+  final after = oasRecoveryOn(otherIncomeCents + taxable, oasCents, year: year);
+  final tax = incomeTaxOn(otherIncomeCents + taxable - after, year) -
+      incomeTaxOn(otherIncomeCents - before, year);
+  final recovery = after - before;
   return CapitalGainResult(
     gainCents: gain,
     taxableGainCents: taxable,

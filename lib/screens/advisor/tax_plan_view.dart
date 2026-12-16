@@ -73,7 +73,7 @@ class _TaxPlanViewState extends State<TaxPlanView> {
               'Half of a capital gain is taxable and is added to the year\'s other income. Ontario 2026 rates; dividends are not included.',
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Wrap(spacing: 12, runSpacing: 12, children: [
-              _field(_income, 'Other income this year'),
+              _field(_income, 'Other income this year (include OAS)'),
               _field(_proceeds, 'Sale proceeds'),
               _field(_cost, 'What you paid (cost base)'),
               _field(_loss, 'Unused net capital losses'),
