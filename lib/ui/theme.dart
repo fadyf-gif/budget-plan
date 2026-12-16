@@ -200,7 +200,6 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
       TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
       TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
       TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
     }),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
