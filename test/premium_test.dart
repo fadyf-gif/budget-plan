@@ -1,0 +1,238 @@
+/// The design system: that a counting figure never flatters a balance, that
+/// progress cannot overstate itself, that entrances finish, that reduced
+/// motion is honoured, and that the palette is readable.
+library;
+
+import 'package:budget_plan/core/money.dart';
+import 'package:budget_plan/ui/motion.dart';
+import 'package:budget_plan/ui/premium.dart';
+import 'package:budget_plan/ui/theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Widget wrap(Widget child, {bool quietMotion = false, Brightness? brightness}) =>
+    MaterialApp(
+      theme: buildTheme(AppPalette.meridian, brightness ?? Brightness.light),
+      home: MediaQuery(
+        data: MediaQueryData(
+            size: const Size(900, 700), disableAnimations: quietMotion),
+        child: Scaffold(body: Center(child: child)),
+      ),
+    );
+
+/// WCAG contrast ratio between two opaque colours.
+double contrast(Color a, Color b) {
+  final high = a.computeLuminance() > b.computeLuminance()
+      ? a.computeLuminance()
+      : b.computeLuminance();
+  final low = a.computeLuminance() > b.computeLuminance()
+      ? b.computeLuminance()
+      : a.computeLuminance();
+  return (high + 0.05) / (low + 0.05);
+}
+
+String? textOf(WidgetTester tester, Type type) {
+  final texts = tester.widgetList<Text>(find.descendant(
+      of: find.byType(type), matching: find.byType(Text)));
+  return texts.isEmpty ? null : texts.first.data;
+}
+
+void main() {
+  group('a counting figure', () {
+    testWidgets('settles on exactly the figure it was given', (tester) async {
+      await tester.pumpWidget(wrap(const CountingMoney(1482500)));
+      await tester.pumpAndSettle();
+      expect(find.text(formatMoney(1482500, showCents: false)), findsOneWidget);
+    });
+
+    testWidgets('never shows more than the figure on the way up',
+        (tester) async {
+      const target = 1482500;
+      await tester.pumpWidget(wrap(const CountingMoney(target)));
+      // Step through the whole count and read what is on screen each frame.
+      for (var i = 0; i < 24; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        final shown = textOf(tester, CountingMoney);
+        final digits = shown!.replaceAll(RegExp(r'[^0-9]'), '');
+        if (digits.isEmpty) continue;
+        expect(int.parse(digits) * 100, lessThanOrEqualTo(target),
+            reason: 'a balance must never be overstated, even in passing');
+      }
+      await tester.pumpAndSettle();
+      expect(find.text(formatMoney(target, showCents: false)), findsOneWidget);
+    });
+
+    testWidgets('shows the figure at once when motion is reduced',
+        (tester) async {
+      await tester
+          .pumpWidget(wrap(const CountingMoney(500000), quietMotion: true));
+      await tester.pump();
+      expect(find.text(formatMoney(500000, showCents: false)), findsOneWidget);
+    });
+
+    testWidgets('a figure that changes jumps rather than drifting',
+        (tester) async {
+      await tester.pumpWidget(wrap(const CountingMoney(100000)));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(wrap(const CountingMoney(250000)));
+      await tester.pump();
+      expect(find.text(formatMoney(250000, showCents: false)), findsOneWidget,
+          reason: 'a balance that drifts while being read is misread');
+    });
+  });
+
+  group('progress', () {
+    testWidgets('cannot fill past its track', (tester) async {
+      await tester.pumpWidget(wrap(const ProgressTrack(2.5)));
+      await tester.pumpAndSettle();
+      final bar = tester.widget<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator));
+      expect(bar.value, 1.0);
+    });
+
+    testWidgets('survives a figure that is not a number', (tester) async {
+      await tester.pumpWidget(wrap(const ProgressTrack(double.nan)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    test('a part of a whole is never rounded up to finished', () {
+      expect(honestPercent(999, 1000), 99);
+      expect(honestPercent(1000, 1000), 100);
+      expect(honestPercent(1200, 1000), 100);
+      expect(honestPercent(0, 1000), 0);
+      expect(honestPercent(5, 0), 0, reason: 'nothing to be a part of');
+    });
+  });
+
+  group('entrances', () {
+    testWidgets('finish, and leave nothing running', (tester) async {
+      await tester.pumpWidget(wrap(
+        Column(children: revealed([for (var i = 0; i < 6; i++) Text('row $i')])),
+      ));
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 6; i++) {
+        expect(find.text('row $i'), findsOneWidget);
+      }
+      final opacities = tester.widgetList<Opacity>(find.byType(Opacity));
+      for (final o in opacities) {
+        expect(o.opacity, 1.0, reason: 'every section ends fully visible');
+      }
+    });
+
+    testWidgets('are skipped entirely when motion is reduced', (tester) async {
+      await tester.pumpWidget(
+          wrap(const Reveal(index: 5, child: Text('here')), quietMotion: true));
+      await tester.pump();
+      final opacity = tester.widget<Opacity>(find.byType(Opacity));
+      expect(opacity.opacity, 1.0, reason: 'visible on the first frame');
+    });
+  });
+
+  group('the introduction', () {
+    testWidgets('says nothing is known rather than showing a zero',
+        (tester) async {
+      await tester.pumpWidget(wrap(const SizedBox(
+        width: 700,
+        child: DashboardIntro(
+          eyebrow: 'Net worth',
+          cents: 0,
+          known: false,
+          standing: 'Add an account to see where the household stands.',
+        ),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('—'), findsOneWidget);
+      expect(find.textContaining('Add an account'), findsOneWidget);
+    });
+
+    testWidgets('shows the household figure and its qualifiers',
+        (tester) async {
+      await tester.pumpWidget(wrap(SizedBox(
+        width: 860,
+        child: DashboardIntro(
+          eyebrow: 'Net worth',
+          cents: 148250000,
+          known: true,
+          standing: 'Up \$1,200 since last month.',
+          secondary: const [
+            HeadlineFigure(label: 'Take-home pay / month', cents: 967000),
+            HeadlineFigure(
+                label: 'Monthly surplus', cents: 0, known: false),
+          ],
+        ),
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text(formatMoney(148250000, showCents: false)),
+          findsOneWidget);
+      expect(find.text(formatMoney(967000, showCents: false)), findsOneWidget);
+      expect(find.text('—'), findsOneWidget, reason: 'the unknown one');
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the palette', () {
+    test('is readable in both light and dark', () {
+      for (final brightness in Brightness.values) {
+        final theme = buildTheme(AppPalette.meridian, brightness);
+        final colors = theme.extension<AppColors>()!;
+        final surface = theme.colorScheme.surface;
+        final background = theme.scaffoldBackgroundColor;
+        final body = theme.textTheme.bodyMedium!.color!;
+
+        // Body text against both the page and a card: WCAG AA is 4.5.
+        expect(contrast(body, surface), greaterThanOrEqualTo(4.5),
+            reason: '$brightness body on a card');
+        expect(contrast(body, background), greaterThanOrEqualTo(4.5),
+            reason: '$brightness body on the page');
+        // The quieter label colour still has to be read: AA large text is 3.
+        expect(contrast(colors.muted, surface), greaterThanOrEqualTo(3.0),
+            reason: '$brightness eyebrow labels');
+        // Text on the one deep card.
+        expect(contrast(colors.onFeature, colors.feature),
+            greaterThanOrEqualTo(4.5),
+            reason: '$brightness feature card');
+        // Money that is doing well or badly must not rely on colour alone,
+        // but it still has to be legible where it is used.
+        expect(contrast(colors.positive, surface), greaterThanOrEqualTo(3.0),
+            reason: '$brightness positive figures');
+        expect(contrast(colors.negative, surface), greaterThanOrEqualTo(3.0),
+            reason: '$brightness negative figures');
+      }
+    });
+
+    test('chart series stay apart from one another', () {
+      final colors =
+          buildTheme(AppPalette.meridian, Brightness.light).extension<AppColors>()!;
+      final first = colors.series.take(4).toList();
+      for (var i = 0; i < first.length; i++) {
+        for (var j = i + 1; j < first.length; j++) {
+          expect(contrast(first[i], first[j]), greaterThan(1.3),
+              reason: 'series $i and $j would be mistaken for one another');
+        }
+      }
+    });
+
+    test('Meridian is what a new household sees', () {
+      expect(AppPalette.parse(null), AppPalette.meridian);
+      expect(AppPalette.parse('nonsense'), AppPalette.meridian);
+      // The palettes people may already have chosen still work.
+      expect(AppPalette.parse('sage'), AppPalette.sage);
+      expect(AppPalette.parse('midnight'), AppPalette.midnight);
+      expect(AppPalette.parse('sand'), AppPalette.sand);
+    });
+
+    test('every palette keeps its figures legible', () {
+      for (final palette in AppPalette.values) {
+        for (final brightness in Brightness.values) {
+          final theme = buildTheme(palette, brightness);
+          expect(
+              contrast(theme.textTheme.bodyMedium!.color!,
+                  theme.colorScheme.surface),
+              greaterThanOrEqualTo(4.5),
+              reason: '${palette.name} $brightness');
+        }
+      }
+    });
+  });
+}
