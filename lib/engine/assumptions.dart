@@ -66,6 +66,7 @@ class AssumptionSpec {
     required this.affects,
     required this.source,
     this.guidance,
+    this.appliesToCalculations = false,
   });
 
   final String key;
@@ -89,6 +90,18 @@ class AssumptionSpec {
   /// How to tell whether it has changed.
   final String? guidance;
 
+  /// True when a figure entered here is what the app plans with.
+  ///
+  /// The planning assumptions — inflation, return, volatility — are read
+  /// straight from this record. The statutory figures are not: the tax engine
+  /// holds whole tables that are cross-checked against an independent
+  /// reference, and taking one number out of a household's hands into the
+  /// middle of that would break the checking. A figure recorded against one
+  /// of those is kept, shown and warned about, and takes effect when the app
+  /// is updated.
+  final bool appliesToCalculations;
+
+  /// A figure can be written down for any entry except a whole table.
   bool get editable => unit != AssumptionUnit.table;
 }
 
@@ -236,6 +249,7 @@ List<AssumptionSpec> assumptionCatalogue() {
     ),
     AssumptionSpec(
       key: 'inflation',
+      appliesToCalculations: true,
       label: 'Inflation assumed for projections',
       unit: AssumptionUnit.rate,
       defaultValue: inflationBps,
@@ -249,6 +263,7 @@ List<AssumptionSpec> assumptionCatalogue() {
     ),
     AssumptionSpec(
       key: 'return',
+      appliesToCalculations: true,
       label: 'Long-term return assumed, after fees',
       unit: AssumptionUnit.rate,
       defaultValue: defaultReturnBps,
@@ -261,6 +276,7 @@ List<AssumptionSpec> assumptionCatalogue() {
     ),
     AssumptionSpec(
       key: 'volatility',
+      appliesToCalculations: true,
       label: 'Yearly volatility assumed for shares',
       unit: AssumptionUnit.rate,
       defaultValue: equityVolatilityBps,
@@ -303,6 +319,10 @@ class Assumption {
   /// True when the value differs from the one compiled into the app.
   final bool edited;
 
+  /// The household wrote down a newer figure, but this one is built into the
+  /// app's tables and will not be used until the app is updated.
+  bool get recordedButNotUsed => edited && !spec.appliesToCalculations;
+
   String get key => spec.key;
 
   /// Due when its next review date has arrived, or when it has never been
@@ -319,6 +339,11 @@ class Assumption {
 
   /// Everything wrong with this figure right now, in plain words.
   List<String> problems(DateTime today, int year) => [
+        if (recordedButNotUsed)
+          '${spec.label}: you recorded '
+              '${valueCents != spec.defaultValue ? 'a different figure' : 'a change'}, '
+              'but the app still plans with the one built into it. Update the '
+              'app to use yours.',
         if (behindFor(year))
           '${spec.label}: the app is using the $effectiveYear figure for '
               '$year. Indexed amounts usually rise, so tax is probably '

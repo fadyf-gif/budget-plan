@@ -1089,7 +1089,7 @@ class HouseholdData {
       startCents: balance < 0 ? 0 : balance,
       contributionCents: account.contributionCents,
       contributionsPerYear: perYear == 0 ? 12 : perYear,
-      returnBps: account.returnBps ?? defaultReturnBps,
+      returnBps: account.returnBps ?? assumed('return', defaultReturnBps),
       feeBps: account.feeBps,
       years: years > 100 ? 100 : years,
       extraAnnualCents: grant?.cents ?? 0,
@@ -1103,7 +1103,8 @@ class HouseholdData {
       startCents: goal.savedCents,
       contributionCents: goal.plannedCents ?? 0,
       contributionsPerYear: perYear == 0 ? 12 : perYear,
-      returnBps: returnBps ?? goal.returnBps ?? defaultReturnBps,
+      returnBps:
+          returnBps ?? goal.returnBps ?? assumed('return', defaultReturnBps),
       feeBps: goal.feeBps,
       inflationBps: goal.inflationBps,
       compoundsPerYear: goal.compoundsPerYear,

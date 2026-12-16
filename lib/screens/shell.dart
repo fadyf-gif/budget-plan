@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../engine/occurrences.dart';
+import '../ui/assumptions_view.dart';
 import '../ui/due_review.dart';
 import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
@@ -195,6 +196,13 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           const Text('Financial Planner'),
         ]),
         actions: [
+          IconButton(
+            tooltip: 'Financial assumptions',
+            onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                    builder: (_) => const AssumptionsPage())),
+            icon: const Icon(Icons.fact_check_outlined),
+          ),
           const LockButton(),
           for (final s in Section.values)
             if (!Section.primary.contains(s))

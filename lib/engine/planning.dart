@@ -369,6 +369,7 @@ class Planning {
     }
 
     final (bps: nominal, :assumedXeqt) = retirementReturn(data);
+    final inflation = data.assumed('inflation', inflationBps);
     if (assumedXeqt) {
       assumptions.add(
           'Accounts without a stated investment are assumed to hold XEQT, your preferred investment.');
@@ -382,7 +383,7 @@ class Planning {
     }
     final planTo = data.intSetting('plan_to_age') ?? 95;
     assumptions.addAll([
-      'Inflation ${_percent(inflationBps)} a year; long-term return ${_percent(nominal)} a year after fees (FP Canada 2026 guidelines).',
+      'Inflation ${_percent(inflation)} a year; long-term return ${_percent(nominal)} a year after fees (FP Canada 2026 guidelines, or your own figure from Financial assumptions).',
       'Money is planned to last until the youngest adult is $planTo.',
       'Retirement tax ignores the age and pension credits, so it is a little high. TFSA and non-registered withdrawals are treated as tax-free.',
     ]);
@@ -393,6 +394,7 @@ class Planning {
       otherSavingsCents: other,
       spendingMonthlyCents: target,
       nominalReturnBps: nominal,
+      inflation: inflation,
       planToAge: planTo,
       mortgageAnnualCents: mortgageAnnual,
       mortgageYears: mortgageYears,

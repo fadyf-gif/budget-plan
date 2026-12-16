@@ -50,7 +50,11 @@ class _MonteCarloPanelState extends State<MonteCarloPanel> {
 
   Future<void> _simulate() async {
     final settings = MonteCarloSettings(
-      volatilityBps: portfolioVolatilityBps(_equity),
+      // The share volatility can be set on the Financial assumptions screen.
+      volatilityBps: portfolioVolatilityBps(_equity,
+          equityVolBps: AppScope.store(context)
+              .data
+              .assumed('volatility', equityVolatilityBps)),
       targetSuccessPct: _targetPct,
       volatilityClustering: _clustering,
       inflationVolBps: _inflationVol,
