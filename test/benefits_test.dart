@@ -151,7 +151,7 @@ void integrationTests() {
       await store.save('incomes', {
         'member_id': member,
         'label': 'Canada Child Benefit',
-        'type': 'ccb',
+        'employment': 'ccb',
         'amount_cents': 600000,
         'per': 'annual',
         'taxable': 0,
