@@ -304,3 +304,31 @@ Not done, and why:
 * Database encryption at rest. It needs SQLCipher on Android and Windows and a tested migration; neither can be run here, so it was not attempted. The database is not encrypted by the app.
 * Age and pension credits, dividends, provinces other than Ontario, CPP survivor benefits.
 * No run on a device, emulator or Windows PC; screens are checked by layout and render tests only.
+
+## Brief 9: database encryption at rest
+
+The working database is now encrypted on Android and on Windows.
+
+* SQLCipher 4.21.0 community, bundled by the `sqlite3` package's build hook
+  (`source: sqlcipher`), the same library on both platforms. The Android-only
+  `sqflite` plugin was dropped, because it uses the system SQLite, which has
+  no encryption; every platform opens through `sqflite_common_ffi`.
+* 256-bit random key in platform secure storage (Android Keystore, Windows
+  DPAPI). Never hardcoded, never beside the database, never logged, and kept
+  out of driver error messages.
+* The app asks for `PRAGMA cipher_version` on an in-memory database before
+  touching any file, and refuses to start if a build ever loads plain SQLite,
+  which would silently ignore the key.
+* An existing unencrypted database is converted through a verified copy:
+  row counts recorded, safety copy taken, `sqlcipher_export`, schema version
+  carried over by hand, reopened and counted again, then swapped. Interrupted
+  attempts roll back. Pre-upgrade copies from earlier releases are converted
+  too.
+* A missing key stops the app with an explanation and leaves the file
+  untouched; it never creates an empty database over the records.
+* Evidence: `tool/encryption_evidence.py` makes Python's plain sqlite3 try to
+  read a database the tests wrote, and the build fails unless it is refused;
+  `integration_test/app_test.dart` repeats the file checks and the conversion
+  on a real Android device and on Windows.
+
+Full detail and the limitations are in `docs/DATA_SECURITY.md`.

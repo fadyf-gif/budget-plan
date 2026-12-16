@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:budget_plan/app.dart';
 import 'package:budget_plan/data/encryption.dart';
+import 'package:budget_plan/data/store.dart';
 import 'package:budget_plan/main.dart';
 import 'package:budget_plan/services/files.dart';
 import 'package:budget_plan/services/secrets.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<void> tapOn(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder.first);
@@ -111,6 +113,40 @@ void main() {
       expect(text.contains(stored!), isFalse,
           reason: '${entry.path} must not hold the key');
     }
+  });
+
+  /// The conversion of an older unencrypted database, run on this device
+  /// with this device's own SQLCipher library and file system.
+  testWidgets('an unencrypted database is converted on this device',
+      (tester) async {
+    final directory = await getApplicationDocumentsDirectory();
+    final path = p.join(directory.path, 'conversion_check.sqlite');
+    for (final extra in ['', '-wal', '-shm', '-journal', '.pre-encryption']) {
+      final file = File('$path$extra');
+      if (await file.exists()) await file.delete();
+    }
+
+    sqfliteFfiInit();
+    final factory = databaseFactoryFfi;
+    var store = await Store.open(factory: factory, path: path);
+    await store.setSetting('household_name', 'Conversion evidence');
+    await store.close();
+    expect(await databaseState(path), DatabaseState.plain,
+        reason: 'starts as an ordinary unencrypted database');
+
+    final secrets = MemorySecrets();
+    final keyHex = await DatabaseEncryption(factory: factory, secrets: secrets)
+        .prepare(path);
+    expect(await databaseState(path), DatabaseState.encrypted);
+    final bytes = await File(path).readAsBytes();
+    expect(String.fromCharCodes(bytes).contains('Conversion evidence'), isFalse,
+        reason: 'nothing readable may be left in the converted file');
+
+    store = await Store.open(factory: factory, path: path, keyHex: keyHex);
+    expect(store.data.name, 'Conversion evidence',
+        reason: 'the records survived the conversion');
+    await store.close();
+    await File(path).delete();
   });
 
   testWidgets('set up, edit, restart and keep everything', (tester) async {
