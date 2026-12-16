@@ -243,8 +243,11 @@ _Drawdown _drawdown(
   RetirementInput input,
   double rrsp,
   double other,
-  int spendingAnnual,
-) {
+  int spendingAnnual, {
+  List<double>? returns,
+  int Function(int taxable, int year)? taxFn,
+}) {
+  final tax$ = taxFn ?? _incomeTax;
   final years = <RetirementYear>[];
   int? depleted;
   var firstRecovery = 0;
@@ -256,6 +259,7 @@ _Drawdown _drawdown(
 
   for (var n = 0; n < count; n++) {
     final offset = from + n;
+    final yearRate = returns == null ? rate : returns[offset];
     final cppBy = <int>[];
     final oasBy = <int>[];
     var pensionTotal = 0;
@@ -297,7 +301,7 @@ _Drawdown _drawdown(
             (pensionTotal + withdrawal * rrspShare).round() ~/ people;
         final back = _recovery(taxable, oasBy[i]);
         recovery += back;
-        tax += _incomeTax(taxable - back, input.year) + back;
+        tax += tax$(taxable - back, input.year) + back;
       }
       final next = math.max(0, need - guaranteed + tax).toDouble();
       if ((next - withdrawal).abs() < 100) {
@@ -315,8 +319,8 @@ _Drawdown _drawdown(
     final taken = math.min(withdrawal, math.max(0.0, total));
     if (taken + 100 < withdrawal) depleted ??= input.year + offset;
     final fromRrsp = taken * rrspShare;
-    rrsp = math.max(0, rrsp - fromRrsp) * (1 + rate);
-    other = math.max(0, other - (taken - fromRrsp)) * (1 + rate);
+    rrsp = math.max(0, rrsp - fromRrsp) * (1 + yearRate);
+    other = math.max(0, other - (taken - fromRrsp)) * (1 + yearRate);
     // Surplus guaranteed income is saved.
     final surplus = guaranteed - tax - need;
     if (surplus > 0) other += surplus;
@@ -328,8 +332,15 @@ _Drawdown _drawdown(
 
 /// Set [solve] to false to skip the search for sustainable spending when only
 /// [RetirementResult.depletedYear] is needed.
+///
+/// [returns] gives the real (after inflation) return for each year from today,
+/// accumulation years first; when null the constant return from [input] is
+/// used. [taxFn] replaces the exact income-tax function, for fast simulation.
 RetirementResult projectRetirement(RetirementInput input,
-    {Shock shock = const Shock(), bool solve = true}) {
+    {Shock shock = const Shock(),
+    bool solve = true,
+    List<double>? returns,
+    int Function(int taxable, int year)? taxFn}) {
   final rate = realReturn(input.nominalReturnBps, input.inflation);
   final horizon = input.yearsToRetirement;
   var rrsp = input.rrspCents.toDouble();
@@ -350,8 +361,9 @@ RetirementResult projectRetirement(RetirementInput input,
     }
     contributions += saving;
     // Contributions arrive through the year, so they earn about half of it.
-    rrsp = rrsp * (1 + rate) + saving * share * (1 + rate / 2);
-    other = other * (1 + rate) + saving * (1 - share) * (1 + rate / 2);
+    final r = returns == null ? rate : returns[n];
+    rrsp = rrsp * (1 + r) + saving * share * (1 + r / 2);
+    other = other * (1 + r) + saving * (1 - share) * (1 + r / 2);
     if (n == horizon - 1 && shock.dropBeforeRetirementPct > 0) {
       rrsp *= 1 - shock.dropBeforeRetirementPct / 100;
       other *= 1 - shock.dropBeforeRetirementPct / 100;
@@ -369,14 +381,18 @@ RetirementResult projectRetirement(RetirementInput input,
   }
 
   final target = input.spendingMonthlyCents * 12;
-  final drawdown = _drawdown(input, rrsp, other, target);
+  final drawdown = _drawdown(input, rrsp, other, target,
+      returns: returns, taxFn: taxFn);
 
   // Highest spending that does not run out.
   var low = 0;
   var high = 200000000;
   while (solve && high - low > 1000) {
     final middle = (low + high) ~/ 2;
-    if (_drawdown(input, rrsp, other, middle).depletedYear == null) {
+    if (_drawdown(input, rrsp, other, middle,
+            returns: returns, taxFn: taxFn)
+        .depletedYear ==
+        null) {
       low = middle;
     } else {
       high = middle;
