@@ -289,39 +289,40 @@ class FeatureCard extends StatelessWidget {
 
 /// The introduction at the top of the dashboard.
 ///
-/// It is deliberately short: a greeting, the household's position in one
-/// figure, and a line saying what that figure rests on. Everything in it
-/// comes from the household's own records, and when a figure is not yet
-/// known it says so rather than showing a zero.
+/// Deliberately short: where the household stands, in one figure, with an
+/// honest line underneath about what that figure rests on, and the two or
+/// three numbers that qualify it. Everything in it comes from their own
+/// records; when something is not known it says so rather than showing a
+/// confident zero.
 class DashboardIntro extends StatelessWidget {
   const DashboardIntro({
-    required this.greeting,
-    required this.household,
-    required this.headlineLabel,
-    required this.headlineCents,
-    required this.headlineKnown,
+    required this.eyebrow,
+    required this.cents,
+    required this.known,
     required this.standing,
-    this.trailing,
+    this.standingColor,
+    this.secondary = const [],
     super.key,
   });
 
-  final String greeting;
-  final String household;
-  final String headlineLabel;
-  final int headlineCents;
-  final bool headlineKnown;
-
-  /// One honest sentence about the figure above it.
+  final String eyebrow;
+  final int cents;
+  final bool known;
   final String standing;
-  final Widget? trailing;
+  final Color? standingColor;
+
+  /// Figures that qualify the headline, shown beside it on a wide screen and
+  /// underneath it on a narrow one.
+  final List<Metric> secondary;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final scheme = context.scheme;
     final wide = MediaQuery.sizeOf(context).width >= 700;
+    final pad = wide ? 24.0 : 18.0;
     return Container(
-      padding: EdgeInsets.fromLTRB(wide ? 24 : 18, wide ? 22 : 18, wide ? 24 : 18, wide ? 22 : 18),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.hairline),
@@ -336,50 +337,52 @@ class DashboardIntro extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          // A single quiet arc, drawn rather than imported, so the panel has
+          // Three quiet arcs, drawn rather than imported, so the panel has
           // some depth without a picture in it.
           Positioned(
-            right: -40,
-            top: -60,
+            right: -70,
+            top: -90,
             child: IgnorePointer(
               child: CustomPaint(
-                size: const Size(240, 240),
-                painter: _ArcPainter(colors.metallic.withValues(alpha: 0.22)),
+                size: const Size(260, 260),
+                painter: _ArcPainter(colors.metallic.withValues(alpha: 0.26)),
               ),
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Eyebrow(greeting),
-              const SizedBox(height: 6),
-              Text(household,
-                  style: context.text.headlineSmall, maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 16),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: 20,
-                runSpacing: 12,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Eyebrow(headlineLabel),
-                      const SizedBox(height: 4),
-                      headlineKnown
-                          ? CountingMoney(headlineCents)
-                          : Text('—', style: context.text.displaySmall),
-                    ],
-                  ),
-                  if (trailing != null) trailing!,
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(standing, style: context.text.bodyMedium),
-            ],
+          Padding(
+            padding: EdgeInsets.fromLTRB(pad, pad - 2, pad, pad - 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 28,
+                  runSpacing: 16,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Eyebrow(eyebrow),
+                        const SizedBox(height: 6),
+                        known
+                            ? CountingMoney(cents)
+                            : Text('—', style: context.text.displaySmall),
+                      ],
+                    ),
+                    for (final m in secondary)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: _One(m),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                StandingDot(standing,
+                    color: standingColor ?? colors.metallic),
+              ],
+            ),
           ),
         ],
       ),

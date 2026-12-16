@@ -9,6 +9,7 @@ import '../engine/assumptions.dart';
 import '../ui/assumptions_view.dart';
 import '../ui/due_review.dart';
 import '../ui/breakdown.dart';
+import '../ui/premium.dart';
 import '../ui/charts.dart';
 import '../ui/editors.dart';
 import '../ui/prompts.dart';
@@ -89,6 +90,29 @@ class _OverviewPageState extends State<OverviewPage> {
     }
     final upcoming = data.upcoming(today, days: 14);
 
+    final (standing, standingColour) = switch ((
+      data.openAccounts.isEmpty,
+      lastMonthWorth,
+      flow.incomeComplete,
+    )) {
+      (true, _, _) => (
+          'Add an account to see where the household stands.',
+          colors.muted
+        ),
+      (false, null, _) => (
+          'Recorded from ${data.openAccounts.length} '
+              '${data.openAccounts.length == 1 ? 'account' : 'accounts'}. '
+              'A month-to-month comparison appears once there is an earlier month.',
+          colors.muted
+        ),
+      (false, final previous?, final complete) => (
+          '${worth >= previous ? 'Up' : 'Down'} '
+              '${money((worth - previous).abs())} since last month'
+              '${complete ? '.' : ', though take-home pay is not complete yet.'}',
+          worth >= previous ? colors.positive : colors.negative
+        ),
+    };
+
     return PageBody(
       title: data.name,
       subtitle: 'Overview for ${niceDate(today)}',
@@ -108,6 +132,32 @@ class _OverviewPageState extends State<OverviewPage> {
         ),
       ],
       children: [
+        DashboardIntro(
+          eyebrow: 'Net worth',
+          cents: worth,
+          known: data.openAccounts.isNotEmpty,
+          standing: standing,
+          standingColor: standingColour,
+          secondary: [
+            Metric(
+                label: '$incomeLabel / month',
+                cents: income,
+                known: incomeKnown,
+                detail: incomeKnown ? '${money(income * 12)} a year' : 'Not yet known'),
+            Metric(
+              label: 'Monthly surplus',
+              cents: flow.surplusCents,
+              known: flow.incomeComplete,
+              color: !flow.incomeComplete
+                  ? null
+                  : (flow.surplusCents < 0 ? colors.negative : colors.positive),
+              detail: flow.incomeComplete
+                  ? 'Take-home minus expenses'
+                  : 'Income is incomplete',
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         if (groupDue(data, today).count > 0) ...[
           Panel(
             title: 'Waiting for your confirmation',
@@ -200,30 +250,10 @@ class _OverviewPageState extends State<OverviewPage> {
           maxColumns: 4,
           children: [
             StatCard(
-              label: '$incomeLabel / month',
-              value: incomeKnown ? money(income) : 'Unknown',
-              detail: incomeKnown ? '${money(income * 12)} a year' : null,
-            ),
-            StatCard(
               label: 'Expenses / month',
               value: money(flow.expensesCents),
               detail:
                   '${money(flow.recurringCents)} recurring, ${money(flow.variableCents)} everyday',
-            ),
-            StatCard(
-              label: 'Monthly surplus',
-              value: flow.incomeComplete ? money(flow.surplusCents) : 'Unknown',
-              detail: flow.incomeComplete ? 'Take-home minus expenses' : null,
-              color: !flow.incomeComplete
-                  ? null
-                  : (flow.surplusCents < 0 ? colors.negative : colors.positive),
-            ),
-            StatCard(
-              label: 'Net worth',
-              value: money(worth),
-              detail: lastMonthWorth == null
-                  ? 'No earlier month yet'
-                  : '${worth >= lastMonthWorth ? '+' : ''}${money(worth - lastMonthWorth)} since last month',
             ),
             StatCard(label: 'Assets', value: money(data.assetsCents())),
             StatCard(label: 'Debts', value: money(data.liabilitiesCents())),
