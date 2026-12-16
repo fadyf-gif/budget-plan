@@ -387,3 +387,43 @@ specification in `docs/DESIGN.md`.
 
 No calculation, database, encryption or backup file was touched, and no
 dependency was added.
+
+## Brief 12: remediation of the remaining financial gaps
+
+Audit first, then three defects fixed. Nothing was rebuilt: the tax engine,
+retirement engine, survivor model, Monte Carlo, assumptions register,
+encryption and backups were all inspected, found correct, and left alone.
+
+**Fixed**
+
+1. **The age amount and pension income amount were never claimed.** Every
+   retiree's tax was overstated. Both are now applied in `PayrollEngine`
+   (CRA lines 30100 and 31400), with eligibility: the age amount from 65,
+   reduced by 15% of net income above the threshold; the pension amount on a
+   workplace pension at any age and on RRIF payments from 65, never on CPP,
+   OAS or ordinary RRSP withdrawals. Split pension income carries its
+   eligibility to the spouse who receives it. Validated against new cases in
+   `tool/tax_reference.py`.
+   *Consequence:* the best pension split in the reference couple moved from
+   $18,000 to the full $30,000 half, because each spouse now claims credits
+   of their own. Combined tax fell from $5,708.50 to $2,791.74.
+2. **The Canada Child Benefit could be recorded but never estimated.** A
+   family's cash flow silently omitted it. `lib/engine/benefits.dart`
+   estimates it from the children and family net income already recorded, and
+   the adviser raises it when nothing is recorded. Validated against
+   `tool/ccb_reference.py` (11 cases). The recorded figure always wins; the
+   estimate is labelled as one.
+3. **Indexed figures looked like published ones.** Schema v16 adds the
+   status "Indexed estimate", and the figures this build indexed itself now
+   carry it.
+
+**Deliberately left alone** (verified, not rebuilt): brackets and credits,
+CPP/EI, RRSP/RRIF conversion and minimums, CPP/OAS timing, OAS recovery,
+capital gains with cost base and loss carry-forward, pension splitting,
+spousal rollover and final returns, mortgage, RESP/CESG, Monte Carlo,
+withdrawal-strategy comparison, the assumptions register, SQLCipher
+encryption, backups and cross-device restore, offline enforcement.
+
+**Still missing, and said so**: dividend and interest taxation on
+non-registered accounts; CPP survivor benefits; the Ontario age amount
+(no published figure could be sourced); provinces other than Ontario.

@@ -35,6 +35,8 @@ environment cannot reach those tools.
 | 12 | OAS recovery 2026/2027 (threshold, 15 %, deducted and added) | `oas_reference.py`, 8 cases | `tax_planning_test` | cents | Pass |
 | 13 | Capital gain, 50 % inclusion, loss carry-forward, gain triggering OAS recovery | reference | `tax_planning_test` | cents | Pass |
 | 14 | Pension splitting (eligibility, 50 % cap, never raises combined tax) | reference grid, 60k pension vs 0: best move 18,000 → combined 570,850 | `couple_test` | ±30 | Pass |
+| 16 | Age amount and pension income amount, 7 cases incl. phase-out and the 65 boundary | `tool/tax_reference.py` `calc_with_credits` | `payroll_test` | 5 cents | Pass |
+| 17 | Canada Child Benefit, 11 cases incl. both income ranges, shared custody and phase-out | `tool/ccb_reference.py` | `benefits_test` | $1 | Pass |
 | 15 | Survivor / rollover (final return, TFSA, non-registered gain) | hand-worked rules, see `docs/SURVIVOR_AND_SPLITTING.md` | `couple_test` | exact | Pass |
 
 "Pass" means the test exists and the last CI run was green; the exact CI
@@ -49,13 +51,15 @@ results are in the final report for this release.
 | RRIF minimum began at 72 | Begins the year after the account is opened at 71 (`rrifFirstMinimumAge`). |
 | OAS threshold fixed for all years | Now by year (2026 $95,323, 2027 $97,801). |
 | A brief said OAS recovery must not reduce taxable income | CRA line 23500 deducts it and line 42200 adds it to tax; the existing treatment was kept (confirmed by the owner). |
-| Pension-split test assumed a 50/50 split is best | Ontario tax reduction makes ~$18,000 better than $30,000 in the reference case; test corrected to the reference. |
+| Pension-split test assumed a 50/50 split is best | Ontario tax reduction made ~$18,000 better than $30,000 in that case; test corrected to the reference. **Once the age and pension credits were added the optimum moved back to the full 50/50 half ($30,000), because each spouse then claims credits of their own** — recomputed from the reference and the test updated. |
+| The age amount and pension income amount were not claimed at all, overstating every retiree's tax | Both now applied (CRA lines 30100 and 31400), with eligibility: the age amount from 65, the pension amount on a workplace pension at any age and on RRIF payments from 65, never on CPP, OAS or ordinary RRSP withdrawals. Split pension income carries its eligibility to the receiving spouse. Validated against a new independent reference. |
+| The Canada Child Benefit could be recorded but never estimated, so a family's plan silently omitted it | `lib/engine/benefits.dart` estimates it from the children and family net income recorded, and the adviser points out an unrecorded benefit. Validated against `tool/ccb_reference.py`. |
 
 ## Not supported (stated, not silently approximated)
 
-* Age amount and pension income amount credits, disability and caregiver
-  credits, medical and donation credits. Ignoring them **overstates** tax for
-  retirees, so splitting savings and retirement tax are conservative.
+* Disability and caregiver credits, medical and donation credits.
+  (The **age amount** and **pension income amount** are now applied — see
+  below.)
 * Dividends (gross-up, dividend tax credit), interest and foreign income inside
   non-registered accounts beyond the stated capital-gain share.
 * Provinces other than Ontario. CPP survivor and death benefits.
@@ -64,6 +68,18 @@ results are in the final report for this release.
 * AMT, clawbacks other than OAS, and Ontario Health Premium surtax edge cases
   outside the covered income range are modelled only as in the reference.
 * The OAS 75+ increase is not modelled.
+* **The Ontario age amount is not claimed.** No published figure for it could
+  be sourced offline, and inventing one would be worse than omitting it.
+  Leaving it out overstates Ontario tax for people 65 and over, which is the
+  safe direction.
+* The 2026 and 2027 **age amount** and **Ontario pension income amount** are
+  indexed from the published 2025 figures ($9,028 on $45,522, and $1,762),
+  using the same indexation factors as this build's verified brackets. They
+  are labelled "Indexed estimate" on the Financial assumptions screen and are
+  never presented as published figures.
+* Net income for the age amount phase-out is taken as taxable income. For the
+  income this app models the two are the same; they would differ if
+  deductions below line 23600 were modelled.
 
 ## How to re-run
 

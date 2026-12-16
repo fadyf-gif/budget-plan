@@ -30,6 +30,10 @@ the app used before and when.
 | RRSP and TFSA limits | Yes | No — app update |
 | CESG lifetime maximum | Yes | No — app update |
 | RRIF minimum factors | Yes | No — app update |
+| Federal age amount (65+) | Yes | No — app update |
+| Pension income amount | Yes | No — app update |
+| Canada Child Benefit maximum | Yes | No — app update |
+| Mortgage rate at renewal | Reviewed here, recorded per mortgage | Per mortgage |
 | Inflation | Yes | **Yes** |
 | Long-term return after fees | Yes | **Yes** |
 | Share volatility | Yes | **Yes** |
@@ -91,6 +95,9 @@ A warning is raised when:
   probably overstated and contribution room understated.
 * a figure's own year is behind the planning year.
 * the household recorded a newer figure that the app cannot use yet.
+* a figure was **indexed by the app** rather than published by the government.
+  These carry the status "Indexed estimate", and the screen says where the
+  last published figure came from so it can be replaced with the real one.
 * a figure is marked out of date and not yet corrected.
 
 ## Offline
@@ -110,6 +117,12 @@ deliberate decision.
 
 ## Limitations
 
+* The age amount and the Ontario pension income amount for 2026 and 2027 are
+  indexed from the published 2025 figures, because no published figure for
+  those years could be sourced offline. They are labelled as estimates.
+* The Ontario age amount is not claimed at all, for the same reason: no
+  sourced figure. Ontario tax for people 65 and over is therefore slightly
+  overstated.
 * Reviewing a figure records what a household says they found. The app cannot
   check it, so a wrong entry is accepted. Entries are shown beside the app's
   own figure for exactly that reason.
