@@ -98,7 +98,7 @@ void main() {
     // chain runs with no setup beyond the device itself.
     final store = await memoryStore();
     await seed(store);
-    final plan = Planning(store.data, today: store.today);
+    final plan = Planning(store.data, store.today);
     expect(plan.netMonthly, isNot(0));
     expect(plan.projection, isNotNull);
     expect(plan.allocation, isNotNull);

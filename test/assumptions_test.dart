@@ -234,8 +234,8 @@ void main() {
     test('the plan says so beside its figures', () async {
       final store = await memoryStore();
       await seed(store);
-      final plan = Planning(store.data,
-          today: DateTime(TaxTable.latestPublishedYear + 2, 3, 1));
+      final plan = Planning(
+          store.data, DateTime(TaxTable.latestPublishedYear + 2, 3, 1));
       expect(plan.staleFigures.join(), contains('brackets and credits'));
       expect(plan.assumptions.join(), contains('brackets and credits'),
           reason: 'the warning travels with the assumptions people see');
@@ -245,7 +245,7 @@ void main() {
     test('a year with its own table warns about nothing', () async {
       final store = await memoryStore();
       await seed(store);
-      final plan = Planning(store.data, today: DateTime(2027, 3, 1));
+      final plan = Planning(store.data, DateTime(2027, 3, 1));
       expect(
           plan.staleFigures.where((w) => w.contains('brackets')), isEmpty);
       await store.close();
