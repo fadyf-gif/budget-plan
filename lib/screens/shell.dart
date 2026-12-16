@@ -203,15 +203,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         ],
       ),
       body: SafeArea(top: false, child: body),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+              top: BorderSide(color: Theme.of(context).dividerColor)),
+        ),
+        child: NavigationBar(
         selectedIndex: Section.primary.contains(_section)
             ? Section.primary.indexOf(_section)
             : 0,
         onDestinationSelected: (i) => _go(Section.primary[i]),
-        destinations: [
-          for (final s in Section.primary)
-            NavigationDestination(icon: Icon(s.icon), label: s.short),
-        ],
+          destinations: [
+            for (final s in Section.primary)
+              NavigationDestination(icon: Icon(s.icon), label: s.short),
+          ],
+        ),
       ),
     );
   }

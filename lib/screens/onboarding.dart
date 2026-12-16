@@ -411,13 +411,18 @@ class _OnboardingState extends State<Onboarding> {
     final last = _index == _steps.length - 1;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Step ${_index + 1} of ${_steps.length}'),
+        // The wording stays exactly as it was; only its weight changes.
+        title: Text('Step ${_index + 1} of ${_steps.length}',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                letterSpacing: 1.1,
+                color: Theme.of(context).colorScheme.onSurface)),
         actions: [
           TextButton(onPressed: _finish, child: const Text('Finish later')),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
-          child: LinearProgressIndicator(value: (_index + 1) / _steps.length),
+          child: LinearProgressIndicator(
+              value: (_index + 1) / _steps.length, minHeight: 3),
         ),
       ),
       body: SafeArea(
@@ -428,26 +433,32 @@ class _OnboardingState extends State<Onboarding> {
           children: step.build(context),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              if (_index > 0)
-                OutlinedButton(
-                    onPressed: () => _go(_index - 1),
-                    child: const Text('Back')),
-              const Spacer(),
-              if (!last)
-                TextButton(
-                    onPressed: () => _go(_index + 1),
-                    child: const Text('Skip')),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: last ? _finish : () => _go(_index + 1),
-                child: Text(last ? 'See my overview' : 'Next'),
-              ),
-            ],
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          border: Border(top: BorderSide(color: context.colors.hairline)),
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Row(
+              children: [
+                if (_index > 0)
+                  OutlinedButton(
+                      onPressed: () => _go(_index - 1),
+                      child: const Text('Back')),
+                const Spacer(),
+                if (!last)
+                  TextButton(
+                      onPressed: () => _go(_index + 1),
+                      child: const Text('Skip')),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: last ? _finish : () => _go(_index + 1),
+                  child: Text(last ? 'See my overview' : 'Next'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
