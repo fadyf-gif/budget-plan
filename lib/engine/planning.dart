@@ -7,12 +7,14 @@ import 'dart:math' as math;
 import '../core/money.dart';
 import '../data/models.dart';
 import 'allocation.dart';
+import 'assumptions.dart';
 import 'household.dart';
 import 'mortgage.dart';
 import 'portfolio.dart';
 import 'registered_room.dart';
 import 'resp.dart';
 import 'retirement.dart';
+import 'tax_tables.dart';
 
 const essentialFixed = {
   'Mortgage', 'Rent', 'Property tax', 'Utilities', 'Internet', 'Mobile phones',
@@ -118,6 +120,11 @@ class Planning {
   final List<String> missing = [];
   final List<String> assumptions = [];
 
+  /// Figures behind this plan that may be out of date: a tax year with no
+  /// published table in this build, or a reviewable figure that is overdue.
+  /// Shown beside the numbers rather than left for the household to discover.
+  final List<String> staleFigures = [];
+
   int get netMonthly => flow.netMonthlyCents;
 
   /// Months of core expenses held in cash, in tenths.
@@ -135,6 +142,14 @@ class Planning {
   int? get familyNetIncomeCents => data.intSetting('family_net_income_cents');
 
   void _build() {
+    final borrowed = TaxTable.borrowedNoteFor(year);
+    if (borrowed != null) {
+      staleFigures.add(borrowed);
+      assumptions.add(borrowed);
+    }
+    for (final problem in staleWarnings(data, today, year)) {
+      staleFigures.add(problem);
+    }
     flow = data.cashFlow(today);
     pays = data.pay(year);
     spending = _spending();

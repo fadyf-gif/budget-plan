@@ -5,6 +5,8 @@ import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/insights.dart';
 import '../engine/occurrences.dart';
+import '../engine/assumptions.dart';
+import '../ui/assumptions_view.dart';
 import '../ui/due_review.dart';
 import '../ui/breakdown.dart';
 import '../ui/charts.dart';
@@ -35,6 +37,7 @@ class _OverviewPageState extends State<OverviewPage> {
     final colors = context.colors;
     final insights = buildInsights(data, today);
     final missing = checklist(data).where((c) => !c.done).toList();
+    final dueAssumptions = dueForReview(assumptionsFor(data), today);
 
     final income = _gross ? flow.grossMonthlyCents : flow.netMonthlyCents;
     final incomeKnown =
@@ -119,6 +122,54 @@ class _OverviewPageState extends State<OverviewPage> {
               onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                   builder: (_) => const DueReviewPage())),
             ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (dueAssumptions.isNotEmpty) ...[
+          Panel(
+            title: 'Figures to review (${dueAssumptions.length})',
+            note: 'This app has no internet connection, so it cannot tell '
+                'when a government figure changes.',
+            child: Column(children: [
+              for (final a in dueAssumptions.take(3))
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  isThreeLine: true,
+                  dense: true,
+                  leading: const Icon(Icons.fact_check_outlined),
+                  title: Text(
+                      '${a.spec.label}: ${assumptionValueText(a)}'),
+                  subtitle: Text([
+                    a.reviewedOn == null
+                        ? 'Never checked on this device'
+                        : 'Last checked ${isoDate(a.reviewedOn!)}',
+                    a.spec.affects,
+                  ].join(' · ')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showAssumptionSheet(context, a),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(spacing: 8, children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                            builder: (_) => const AssumptionsPage())),
+                    child: Text(dueAssumptions.length > 3
+                        ? 'See all ${dueAssumptions.length}'
+                        : 'Open financial assumptions'),
+                  ),
+                  TextButton(
+                    onPressed: () => trySave(context, () async {
+                      for (final a in dueAssumptions) {
+                        await store.reviewAssumption(a.key, status: a.status);
+                      }
+                    }),
+                    child: const Text('I have looked at these'),
+                  ),
+                ]),
+              ),
+            ]),
           ),
           const SizedBox(height: 12),
         ],

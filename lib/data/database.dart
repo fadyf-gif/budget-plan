@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 14;
+const schemaVersion = 15;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
@@ -577,6 +577,39 @@ const _version13 = [
 /// suggested goal keeps a key so it is never created twice, a state the
 /// household controls, and a flag that stops later updates overwriting
 /// anything they changed.
+/// The figures the app plans with, so they can be reviewed, sourced and
+/// corrected without an app update, and their history kept.
+const _version15 = [
+  '''CREATE TABLE assumptions (
+    key TEXT PRIMARY KEY,
+    value_cents INTEGER,
+    effective_year INTEGER,
+    source TEXT,
+    status TEXT NOT NULL DEFAULT 'unverified'
+      CHECK(status IN ('unverified','verified','outdated')),
+    reviewed_on TEXT,
+    next_review_on TEXT,
+    note TEXT
+  )''',
+  '''CREATE TABLE assumption_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL,
+    value_cents INTEGER,
+    effective_year INTEGER,
+    source TEXT,
+    status TEXT,
+    recorded_on TEXT NOT NULL,
+    note TEXT
+  )''',
+  'CREATE INDEX idx_assumption_history_key ON assumption_history(key)',
+];
+
+Future<void> upgradeToVersion15(DatabaseExecutor db) async {
+  for (final statement in _version15) {
+    await db.execute(statement);
+  }
+}
+
 const _version14 = [
   'ALTER TABLE goals ADD COLUMN suggestion_key TEXT',
   "ALTER TABLE goals ADD COLUMN suggestion_state TEXT CHECK(suggestion_state IS NULL OR suggestion_state IN ('suggested','active','postponed','dismissed'))",
@@ -716,6 +749,7 @@ Future<void> createSchema(DatabaseExecutor db) async {
   await upgradeToVersion12(db);
   await upgradeToVersion13(db);
   await upgradeToVersion14(db);
+  await upgradeToVersion15(db);
 }
 
 const _v1Kinds = {

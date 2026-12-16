@@ -159,7 +159,39 @@ class TaxTable {
 
   static const all = [y2026, y2027];
 
+  /// The latest tax year this build has figures for. A plan for a later year
+  /// reuses this table, which is why [isPublishedFor] exists.
+  static int get latestPublishedYear => all.last.year;
+
+  static int get earliestPublishedYear => all.first.year;
+
+  /// False when [year] has no published table in this build, so the figures
+  /// used for it are borrowed from another year. The app says so rather than
+  /// presenting them as current.
+  static bool isPublishedFor(int year) =>
+      year >= all.first.year && year <= all.last.year;
+
+  /// How the figures for [year] were chosen, in plain words, or null when the
+  /// year has a table of its own.
+  static String? borrowedNoteFor(int year) {
+    if (isPublishedFor(year)) return null;
+    if (year < all.first.year) {
+      return 'Tax for $year is worked out with the ${all.first.year} brackets '
+          'and credits, the earliest this app holds. Figures for $year were '
+          'lower, so tax before ${all.first.year} is overstated.';
+    }
+    return 'Tax for $year is worked out with the $latestPublishedYear '
+        'brackets and credits, the latest published when this app was built. '
+        'CRA indexes most amounts every year, so tax is probably overstated '
+        'and contribution room understated. Check the figures under Financial '
+        'assumptions.';
+  }
+
   /// The table for [year], or the nearest year that is available.
+  ///
+  /// Callers that show the result to the household should also check
+  /// [borrowedNoteFor], so an older year's figures are never passed off as
+  /// this year's.
   static TaxTable forYear(int year) {
     if (year <= all.first.year) return all.first;
     for (final table in all) {

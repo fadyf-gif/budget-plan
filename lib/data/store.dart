@@ -6,6 +6,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 import '../core/dates.dart';
 import '../core/iterable.dart';
 import '../core/money.dart';
+import '../engine/assumptions.dart';
 import '../engine/goal_suggestions.dart';
 import '../engine/household.dart';
 import '../engine/planning.dart';
@@ -63,6 +64,7 @@ class Store extends ChangeNotifier {
             if (from < 12) await upgradeToVersion12(db);
             if (from < 13) await upgradeToVersion13(db);
             if (from < 14) await upgradeToVersion14(db);
+            if (from < 15) await upgradeToVersion15(db);
           }
         },
         onOpen: (db) => db.execute('PRAGMA foreign_keys = ON'),
@@ -82,9 +84,16 @@ class Store extends ChangeNotifier {
       for (final r in await _db.query('settings'))
         r['key']! as String: r['value']?.toString() ?? '',
     };
+    final assumptionRows = await _db.query('assumptions', orderBy: 'key');
     data = HouseholdData(
       asOf: today,
       settings: settings,
+      assumptionRows: assumptionRows,
+      assumptionValues: {
+        for (final r in assumptionRows)
+          if (r['value_cents'] != null)
+            r['key']! as String: r['value_cents']! as int,
+      },
       actions: (await all('actions', 'id')).map(ActionItem.new).toList(),
       hbpPlans: (await all('hbp_plans', 'withdrawal_year, id'))
           .map(HbpPlan.new)
@@ -1065,6 +1074,83 @@ class Store extends ChangeNotifier {
         orderBy: 'id DESC',
         limit: limit,
       );
+
+  /// Records a review of one of the figures the app plans with.
+  ///
+  /// The previous record is copied to the history first, so a household can
+  /// always see what the app used before and when it changed. Nothing is ever
+  /// overwritten without that copy.
+  Future<void> reviewAssumption(
+    String key, {
+    int? valueCents,
+    int? effectiveYear,
+    String? source,
+    AssumptionStatus? status,
+    String? note,
+    DateTime? reviewedOn,
+    int? reviewMonths,
+  }) async {
+    final existing = await _db.query('assumptions',
+        where: 'key = ?', whereArgs: [key], limit: 1);
+    final current = existing.isEmpty ? null : existing.first;
+    if (current != null) {
+      await _db.insert('assumption_history', {
+        'key': key,
+        'value_cents': current['value_cents'],
+        'effective_year': current['effective_year'],
+        'source': current['source'],
+        'status': current['status'],
+        'recorded_on': isoDate(today),
+        'note': current['note'],
+      });
+    }
+    final reviewed = reviewedOn ?? clock();
+    final months = reviewMonths ??
+        data.intSetting('assumption_review_months') ??
+        defaultReviewMonths;
+    final row = {
+      'key': key,
+      'value_cents': valueCents ?? current?['value_cents'],
+      'effective_year': effectiveYear ?? current?['effective_year'],
+      'source': source ?? current?['source'],
+      'status': (status ?? AssumptionStatus.parse(current?['status'] as String?))
+          .name,
+      'reviewed_on': isoDate(reviewed),
+      'next_review_on': isoDate(nextReview(dateOnly(reviewed), months)),
+      'note': note ?? current?['note'],
+    };
+    if (current == null) {
+      await _db.insert('assumptions', row);
+    } else {
+      await _db.update('assumptions', row, where: 'key = ?', whereArgs: [key]);
+    }
+    await reload();
+  }
+
+  /// Puts a reminder off without pretending the figure was checked.
+  Future<void> postponeAssumption(String key, {int months = 1}) async {
+    final existing = await _db.query('assumptions',
+        where: 'key = ?', whereArgs: [key], limit: 1);
+    final next = isoDate(addMonths(today, months));
+    if (existing.isEmpty) {
+      await _db.insert('assumptions', {
+        'key': key,
+        'status': AssumptionStatus.unverified.name,
+        'next_review_on': next,
+      });
+    } else {
+      await _db.update('assumptions', {'next_review_on': next},
+          where: 'key = ?', whereArgs: [key]);
+    }
+    await reload();
+  }
+
+  /// What this figure was set to before, newest first.
+  Future<List<DbRow>> assumptionHistory(String key) => _db.query(
+      'assumption_history',
+      where: 'key = ?',
+      whereArgs: [key],
+      orderBy: 'id DESC');
 
   static const _backupFormat = 'financial-planner-backup';
 

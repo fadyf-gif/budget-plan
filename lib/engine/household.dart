@@ -185,6 +185,8 @@ const debtPaymentCategories = {'Car payments', 'Loan payments', 'Credit cards'};
 class HouseholdData {
   HouseholdData({
     required this.settings,
+    this.assumptionValues = const {},
+    this.assumptionRows = const [],
     required List<Member> members,
     required List<Income> incomes,
     required List<Deduction> deductions,
@@ -519,6 +521,18 @@ class HouseholdData {
       ];
 
   int? intSetting(String key) => int.tryParse(settings[key] ?? '');
+
+  /// Figures the household has corrected or confirmed, by assumption key.
+  /// Empty on a device where nothing has been reviewed, which is why every
+  /// read goes through [assumed] with the figure compiled into the app.
+  final Map<String, int> assumptionValues;
+
+  /// The review records themselves, for the screen that shows them.
+  final List<DbRow> assumptionRows;
+
+  /// The figure to plan with: the household's own if they entered one,
+  /// otherwise the one this build shipped with.
+  int assumed(String key, int shipped) => assumptionValues[key] ?? shipped;
 
   TaxPosition? position(int memberId, int year) => positions
       .where((p) => p.memberId == memberId && p.year == year)
