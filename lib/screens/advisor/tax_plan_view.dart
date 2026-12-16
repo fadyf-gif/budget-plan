@@ -279,6 +279,14 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     onSelected: (v) =>
                         store.setSetting('couple_roll_nonreg', v ? '1' : '0'),
                   ),
+                  for (var i = 0; i < spouses.length; i++)
+                    for (final age in const [65, 71])
+                      ChoiceChip(
+                        label: Text('${spouses[i].name}: RRIF at $age'),
+                        selected: spouses[i].rrifConversionAge == age,
+                        onSelected: (_) =>
+                            store.setSetting('couple_rrif_age_$i', '$age'),
+                      ),
                   for (final pct in const [60, 70, 80, 100])
                     ChoiceChip(
                       label: Text('Survivor spends $pct%'),
@@ -322,7 +330,7 @@ class _TaxPlanViewState extends State<TaxPlanView> {
                     '${spouses.length == 2 ? ' and $survivorPct% of that for the survivor (your choice, not a rule)' : ''}. '
                     'Each person is taxed on their own CPP, OAS, pension and withdrawals; accounts follow their owner and an account with no owner is shared equally. '
                     'When one dies, ${rollReg ? 'the RRSP/RRIF passes to the other without tax (assumes they are named beneficiary or successor annuitant)' : 'the RRSP/RRIF is taxed on the final return and leaves the household'}, the TFSA ${rollTfsa ? 'passes to the spouse as successor holder' : 'goes to another beneficiary'}, non-registered investments ${rollNonReg ? 'pass at cost' : 'are deemed sold and taxed'} (the deceased\'s final-return tax is kept apart from the survivor\'s own tax), and the survivor keeps $pensionPct% of a workplace pension (check your plan). '
-                    'Pension splitting is ${splitPension ? 'on: up to half of eligible income moves to the other spouse when it lowers combined tax; eligible means a workplace pension at any age and RRIF payments from 65, never RRSP withdrawals, CPP or OAS, and both spouses must elect on their returns' : 'off'}. RRSPs convert to a RRIF at 71 (the latest allowed; change with couple_rrif_age_N). '
+                    'Pension splitting is ${splitPension ? 'on: up to half of eligible income moves to the other spouse when it lowers combined tax; eligible means a workplace pension at any age and RRIF payments from 65, never RRSP withdrawals, CPP or OAS, and both spouses must elect on their returns' : 'off'}. RRSPs convert to a RRIF at the age chosen above (71 is the latest allowed; converting by 65 makes the payments eligible for pension splitting). '
                     'Savings are scaled by one growth factor to the start year, so each person keeps their share; individual contribution plans are not tracked. '
                     'A ${rateText(real)} return after inflation and the ${result.retireYear} tax tables are used. CPP survivor benefits, age and pension credits are ignored, so tax is a little high. '
                     'A RRIF minimum is taken from age 71. "Left after tax" deducts the tax the last return would owe on the RRSP and gains. This is an estimate, not a guarantee.',
