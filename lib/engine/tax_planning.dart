@@ -19,11 +19,28 @@ import 'tax_tables.dart';
 const capitalGainsInclusionBps = 5000;
 
 /// Ontario income tax on [incomeCents] of taxable income.
-int incomeTaxOn(int incomeCents, int year) => incomeCents <= 0
-    ? 0
-    : PayrollEngine.calculate(PayInput(otherTaxableCents: incomeCents),
-            year: year)
-        .incomeTaxCents;
+/// Income tax on [incomeCents] of ordinary income.
+///
+/// [ageAtYearEnd] and [eligiblePensionCents] let a retiree's age amount and
+/// pension income amount be claimed. Left out, neither is claimed and the
+/// figure is the same as it was before those credits were modelled, which
+/// overstates tax for a retiree.
+int incomeTaxOn(
+  int incomeCents,
+  int year, {
+  int? ageAtYearEnd,
+  int eligiblePensionCents = 0,
+}) =>
+    incomeCents <= 0
+        ? 0
+        : PayrollEngine.calculate(
+                PayInput(
+                  otherTaxableCents: incomeCents,
+                  ageAtYearEnd: ageAtYearEnd,
+                  eligiblePensionCents: eligiblePensionCents,
+                ),
+                year: year)
+            .incomeTaxCents;
 
 /// Extra tax caused by adding [extraCents] on top of [baseCents].
 int taxOnExtra(int baseCents, int extraCents, int year) =>

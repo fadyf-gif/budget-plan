@@ -11,6 +11,10 @@ class Bracket {
   final int ratePpm;
 }
 
+/// The federal pension income amount: $2,000, and not indexed, so it is the
+/// same in every year the app covers (CRA line 31400).
+const federalPensionAmountCents = 200000;
+
 class TaxTable {
   const TaxTable({
     required this.year,
@@ -39,6 +43,10 @@ class TaxTable {
     required this.tfsaLimit,
     required this.rrspLimit,
     required this.sources,
+    required this.federalAgeAmount,
+    required this.federalAgeThreshold,
+    required this.ontarioPensionAmount,
+    this.creditsArePublished = false,
   });
 
   final int year;
@@ -66,6 +74,21 @@ class TaxTable {
   final int eiMax;
   final int tfsaLimit;
   final int rrspLimit;
+
+  /// Age amount for someone 65 or older by the end of the year, reduced by
+  /// 15% of net income above [federalAgeThreshold] (CRA line 30100).
+  final int federalAgeAmount;
+  final int federalAgeThreshold;
+
+  /// Ontario's pension income amount (line 58360). The federal one is a flat
+  /// $2,000 and is not indexed, so it lives in [federalPensionAmountCents].
+  final int ontarioPensionAmount;
+
+  /// False when the credit amounts above were worked out by applying this
+  /// year's indexation factor to the last published figures, rather than
+  /// taken from a CRA publication. An indexed estimate is never presented as
+  /// a published figure: the Financial assumptions screen says which it is.
+  final bool creditsArePublished;
   final List<String> sources;
 
   static const _t4127 =
@@ -113,6 +136,11 @@ class TaxTable {
     eiMax: 112307,
     tfsaLimit: 700000,
     rrspLimit: 3381000,
+    // Indexed from the published 2025 amounts ($9,028 on $45,522) by the
+    // same 2.0% factor the 2026 brackets use. Not published figures.
+    federalAgeAmount: 920900,
+    federalAgeThreshold: 4643400,
+    ontarioPensionAmount: 179500,
     sources: [_t4032on, _limits],
   );
 
@@ -154,6 +182,10 @@ class TaxTable {
     eiMax: 116112,
     tfsaLimit: 750000,
     rrspLimit: 3539000,
+    // Indexed again by the 2027 factor. Not published figures.
+    federalAgeAmount: 944800,
+    federalAgeThreshold: 4763900,
+    ontarioPensionAmount: 183300,
     sources: [_t4127, _limits],
   );
 

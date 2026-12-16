@@ -235,12 +235,19 @@ int _sum(List<int> v) => v.fold(0, (a, b) => a + b);
   required int other,
   required int oas,
   required int year,
+  int? age,
+  int eligiblePension = 0,
 }) {
   final net = employment + other;
   final back = oasRecoveryOn(net, oas, year: year);
   if (net <= 0) return (tax: 0, recovery: 0);
   final pay = PayrollEngine.calculate(
-      PayInput(employmentCents: employment, otherTaxableCents: other - back),
+      PayInput(
+        employmentCents: employment,
+        otherTaxableCents: other - back,
+        ageAtYearEnd: age,
+        eligiblePensionCents: eligiblePension,
+      ),
       year: year);
   return (
     tax: pay.incomeTaxCents + pay.cppCents + pay.cpp2Cents + pay.eiCents + back,
@@ -445,10 +452,34 @@ CoupleOutcome simulateCouple(CouplePlan plan, WithdrawalStrategy strategy) {
         return o;
       }
 
-      ({List<int> tax, List<int> recovery}) price(List<int> o) {
+      // Income that qualifies for the pension income amount: a workplace
+      // pension at any age, and RRIF payments once the holder is 65 by the
+      // end of the year. RRSP withdrawals, CPP and OAS never qualify.
+      final eligiblePension = [
+        for (var i = 0; i < n; i++)
+          pension[i] + (ages[i] + 1 >= 65 ? rrifPart(i, r[i]) : 0),
+      ];
+      // Split pension income qualifies in the hands of the spouse who
+      // receives it, so the eligible amounts move with the income.
+      List<int> shiftedEligible(int from, int amount) {
+        final e = List<int>.of(eligiblePension);
+        e[from] -= amount;
+        e[1 - from] += amount;
+        return e;
+      }
+
+      ({List<int> tax, List<int> recovery}) price(List<int> o,
+          [List<int>? eligible]) {
+        final elig = eligible ?? eligiblePension;
         final tax = List.filled(n, 0), rec = List.filled(n, 0);
         for (var i = 0; i < n; i++) {
-          final x = _personTax(employment: emp[i], other: o[i], oas: oas[i], year: year);
+          final x = _personTax(
+              employment: emp[i],
+              other: o[i],
+              oas: oas[i],
+              year: year,
+              age: ages[i] + 1,
+              eligiblePension: elig[i]);
           tax[i] = x.tax;
           rec[i] = x.recovery;
         }
@@ -458,18 +489,14 @@ CoupleOutcome simulateCouple(CouplePlan plan, WithdrawalStrategy strategy) {
       var best = price(other);
       var moved = 0;
       if (plan.splitPensionIncome && n == 2 && living == 2) {
-        int eligible(int i) =>
-            // Workplace pension at any age; RRIF payments only when the
-            // holder is 65 by the end of the year. RRSP withdrawals, CPP
-            // and OAS never qualify.
-            pension[i] + (ages[i] + 1 >= 65 ? rrifPart(i, r[i]) : 0);
         var bestTotal = _sum(best.tax);
         for (var from = 0; from < 2; from++) {
-          final cap = eligible(from) ~/ 2;
+          final cap = eligiblePension[from] ~/ 2;
           for (var step = 1; step <= 10; step++) {
             final amount = cap * step ~/ 10;
             if (amount <= 0) continue;
-            final trial = price(shifted(from, amount));
+            final trial =
+                price(shifted(from, amount), shiftedEligible(from, amount));
             final total = _sum(trial.tax);
             if (total < bestTotal) {
               bestTotal = total;

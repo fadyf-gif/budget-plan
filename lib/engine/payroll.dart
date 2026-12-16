@@ -9,6 +9,8 @@ class PayInput {
     this.payrollRrspCents = 0,
     this.pretaxDeductionsCents = 0,
     this.aftertaxDeductionsCents = 0,
+    this.ageAtYearEnd,
+    this.eligiblePensionCents = 0,
   });
 
   /// Salary, wages, bonuses and commissions from an employer.
@@ -25,6 +27,15 @@ class PayInput {
 
   /// Deductions taken from pay that do not change tax.
   final int aftertaxDeductionsCents;
+
+  /// Age on 31 December. The age amount is claimed from 65; null means the
+  /// age is not known and no age amount is claimed.
+  final int? ageAtYearEnd;
+
+  /// Income that qualifies for the pension income amount: a workplace
+  /// pension at any age, and RRIF payments from 65. CPP, OAS and ordinary
+  /// RRSP withdrawals never qualify (CRA line 31400).
+  final int eligiblePensionCents;
 }
 
 class PayResult {
@@ -154,14 +165,34 @@ class PayrollEngine {
         cppEnhanced -
         cpp2);
 
+    // Age amount: claimed from 65, reduced by 15% of net income above the
+    // threshold. Taxable income stands in for net income here, which is
+    // exact for the incomes this app models.
+    final age = input.ageAtYearEnd;
+    final ageAmount = age == null || age < 65
+        ? 0
+        : _max0(t.federalAgeAmount -
+            mulDivRound(_max0(taxable - t.federalAgeThreshold), 150000, 1000000));
+    final pensionAmount =
+        _min(federalPensionAmountCents, _max0(input.eligiblePensionCents));
+
     final federalCredits = federalBasicAmount(t, taxable) +
         cppBase +
         ei +
+        ageAmount +
+        pensionAmount +
         _min(t.employmentAmount, employment);
     final federal = _max0(_bracketTax(taxable, t.federal) -
         mulDivRound(federalCredits, t.federal.first.ratePpm, 1000000));
 
-    final ontarioCredits = t.ontarioBpa + cppBase + ei;
+    // Ontario has its own pension income amount. It also has an age amount,
+    // which this app does not claim because no published figure for it could
+    // be sourced; leaving it out overstates Ontario tax slightly, which is
+    // the safe direction.
+    final ontarioCredits = t.ontarioBpa +
+        cppBase +
+        ei +
+        _min(t.ontarioPensionAmount, _max0(input.eligiblePensionCents));
     final basic = _max0(_bracketTax(taxable, t.ontario) -
         mulDivRound(ontarioCredits, t.ontario.first.ratePpm, 1000000));
     final surtax = mulDivRound(_max0(basic - t.surtaxFirst), 200000, 1000000) +
