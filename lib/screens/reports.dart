@@ -4,8 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../core/dates.dart';
+import '../engine/assumptions.dart';
 import '../engine/insights.dart';
 import '../services/export.dart';
+import '../ui/assumptions_view.dart';
 import '../ui/scope.dart';
 import '../ui/widgets.dart';
 import 'overview.dart';
@@ -62,6 +64,7 @@ class ReportsPage extends StatelessWidget {
       for (var i = 5; i >= 0; i--) addMonths(monthStart(today), -i),
     ];
     final history = data.netWorthHistory(today);
+    final dueFigures = dueForReview(assumptionsFor(data), today);
     final assumptions = <String>[
       for (final p in data.pay(today.year))
         if (p.netCents != null)
@@ -133,6 +136,32 @@ class ReportsPage extends StatelessWidget {
                       Fact('Left unassigned', money(flow.unallocatedCents * 12),
                           strong: true),
                     ]),
+            ),
+            Panel(
+              title: 'Government and market figures',
+              note: 'Checked on this device, not looked up.',
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (dueFigures.isNotEmpty)
+                      Text(
+                          '${dueFigures.length} '
+                          '${dueFigures.length == 1 ? 'figure is' : 'figures are'} '
+                          'due for a look.',
+                          style: context.text.bodyMedium),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.fact_check_outlined),
+                      title: const Text('Financial assumptions'),
+                      subtitle: const Text(
+                          'Every tax, benefit and market figure the app '
+                          'plans with, where it came from and when it was '
+                          'last checked.'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                              builder: (_) => const AssumptionsPage())),
+                    ),
+                  ]),
             ),
             Panel(
               title: 'Assumptions in use',
