@@ -187,6 +187,11 @@ Future<void> editHbpPlan(BuildContext context, Member member,
       if ((v['withdrawal_cents'] as int? ?? 0) <= 0) {
         return 'Enter the amount withdrawn.';
       }
+      final year = v['withdrawal_year'] as int? ?? store.today.year;
+      final limit = hbpWithdrawalLimitCents(year);
+      if ((v['withdrawal_cents'] as int) > limit) {
+        return 'The HBP limit for $year is ${money(limit)} a person.';
+      }
       if (v['cra_year'] == null &&
           (v['cra_balance_cents'] != null || v['cra_minimum_cents'] != null)) {
         return 'Enter the year the CRA figures are for.';

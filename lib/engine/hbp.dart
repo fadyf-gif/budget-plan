@@ -16,6 +16,12 @@ const hbpDeferralFirstYear = 2022;
 const hbpDeferralLastYear = 2028;
 const hbpRepaymentYears = 15;
 
+/// The most one person can withdraw in a participation period: $35,000
+/// before April 16, 2024 and $60,000 from then on (CRA: "Currently, the
+/// maximum you can withdraw is $60,000"). Only the year is recorded, so 2024
+/// gets the higher figure.
+int hbpWithdrawalLimitCents(int year) => year < 2024 ? 3500000 : 6000000;
+
 int hbpFirstRepaymentYear(int withdrawalYear) =>
     withdrawalYear >= hbpDeferralFirstYear &&
             withdrawalYear <= hbpDeferralLastYear

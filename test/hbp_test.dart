@@ -222,4 +222,10 @@ void main() {
     await store.close();
     await folder.delete(recursive: true);
   });
+
+  test('withdrawal limit is 35,000 before 2024 and 60,000 after', () {
+    expect(hbpWithdrawalLimitCents(2023), 3500000);
+    expect(hbpWithdrawalLimitCents(2024), 6000000);
+    expect(hbpWithdrawalLimitCents(2026), 6000000);
+  });
 }
