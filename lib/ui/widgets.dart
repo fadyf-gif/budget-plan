@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/money.dart';
+import 'motion.dart';
 import 'theme.dart';
 
 extension ThemeShortcuts on BuildContext {
@@ -41,31 +42,34 @@ class PageBody extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(title,
-                            style: context.text.headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w700)),
-                        if (subtitle != null)
-                          Text(subtitle!,
-                              style: context.text.bodyMedium?.copyWith(
-                                  color: context.scheme.onSurfaceVariant)),
-                      ],
-                    ),
-                    if (actions.isNotEmpty)
-                      Wrap(spacing: 8, runSpacing: 8, children: actions),
-                  ],
+                Reveal(
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title, style: context.text.headlineMedium),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 2),
+                            Text(subtitle!,
+                                style: context.text.bodyMedium
+                                    ?.copyWith(color: context.colors.muted)),
+                          ],
+                        ],
+                      ),
+                      if (actions.isNotEmpty)
+                        Wrap(spacing: 8, runSpacing: 8, children: actions),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 16),
-                ...children,
+                const SizedBox(height: 18),
+                // Each section arrives just after the one above it.
+                ...revealed(children, from: 1),
               ],
             ),
           ),
@@ -117,34 +121,48 @@ class Panel extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (title != null || action != null)
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(title ?? '',
-                          style: context.text.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                    ),
-                    if (action != null) action!,
-                  ],
-                ),
-              if (note != null)
-                Text(note!,
-                    style: context.text.bodySmall
-                        ?.copyWith(color: context.scheme.onSurfaceVariant)),
-              if (title != null || note != null) const SizedBox(height: 10),
-              child,
-            ],
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: context.scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.hairline),
+        boxShadow: [
+          // One soft shadow, close to the surface. Depth, not drama.
+          BoxShadow(
+            color: colors.feature.withValues(alpha: 0.05),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
+        ],
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (title != null || action != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(title ?? '', style: context.text.titleMedium),
+                  ),
+                  if (action != null) action!,
+                ],
+              ),
+            if (note != null) ...[
+              if (title != null) const SizedBox(height: 2),
+              Text(note!, style: context.text.bodySmall),
+            ],
+            if (title != null || note != null) const SizedBox(height: 14),
+            child,
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class StatCard extends StatelessWidget {
@@ -164,16 +182,14 @@ class StatCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label,
-                  style: context.text.labelMedium
-                      ?.copyWith(color: context.scheme.onSurfaceVariant)),
-              const SizedBox(height: 4),
+              Text(label.toUpperCase(), style: context.text.labelMedium),
+              const SizedBox(height: 6),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(value,
-                    style: context.text.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700, color: color)),
+                    style: context.text.headlineSmall?.copyWith(
+                        color: color, fontFeatures: tabularFigures)),
               ),
               if (detail != null)
                 Text(detail!,

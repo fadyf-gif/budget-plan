@@ -1,6 +1,9 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 enum AppPalette {
+  meridian('Meridian', 'Deep navy, warm cream and forest green.'),
   sage('Sage', 'Calm, natural and light.'),
   midnight('Midnight', 'Deep ink with restrained green.'),
   sand('Sand', 'Warm, muted earth tones.');
@@ -11,7 +14,7 @@ enum AppPalette {
 
   static AppPalette parse(String? name) => AppPalette.values.firstWhere(
         (p) => p.name == name,
-        orElse: () => AppPalette.sage,
+        orElse: () => AppPalette.meridian,
       );
 }
 
@@ -22,21 +25,64 @@ ThemeMode parseThemeMode(String? name) => ThemeMode.values.firstWhere(
 
 /// Colours with a meaning that Material's scheme does not cover.
 class AppColors extends ThemeExtension<AppColors> {
-  const AppColors(
-      {required this.positive, required this.negative, required this.series});
+  const AppColors({
+    required this.positive,
+    required this.negative,
+    required this.series,
+    required this.hairline,
+    required this.muted,
+    required this.feature,
+    required this.onFeature,
+    required this.metallic,
+    required this.tint,
+  });
 
   final Color positive;
   final Color negative;
   final List<Color> series;
 
+  /// The thin rule between things. Quieter than Material's outline.
+  final Color hairline;
+
+  /// Eyebrow labels and other text that should recede.
+  final Color muted;
+
+  /// The one deep surface used for a single card that has to carry weight,
+  /// such as the recommendation of the moment. Used sparingly on purpose.
+  final Color feature;
+  final Color onFeature;
+
+  /// A restrained champagne, for a hairline or a small mark. Never for text
+  /// that has to be read at length.
+  final Color metallic;
+
+  /// A wash laid under the introduction, barely visible.
+  final Color tint;
+
   Color seriesAt(int i) => series[i % series.length];
 
   @override
-  AppColors copyWith({Color? positive, Color? negative, List<Color>? series}) =>
+  AppColors copyWith({
+    Color? positive,
+    Color? negative,
+    List<Color>? series,
+    Color? hairline,
+    Color? muted,
+    Color? feature,
+    Color? onFeature,
+    Color? metallic,
+    Color? tint,
+  }) =>
       AppColors(
         positive: positive ?? this.positive,
         negative: negative ?? this.negative,
         series: series ?? this.series,
+        hairline: hairline ?? this.hairline,
+        muted: muted ?? this.muted,
+        feature: feature ?? this.feature,
+        onFeature: onFeature ?? this.onFeature,
+        metallic: metallic ?? this.metallic,
+        tint: tint ?? this.tint,
       );
 
   @override
@@ -51,6 +97,10 @@ class _Tones {
 }
 
 const _light = {
+  // Deep navy against warm cream, with forest green for anything that is
+  // doing well and a champagne hairline for the few places that earn it.
+  AppPalette.meridian: _Tones(Color(0xFFF6F3EE), Color(0xFFFFFFFF),
+      Color(0xFF16222E), Color(0xFF2F6B55), Colors.white, Color(0xFFB08D57)),
   AppPalette.sage: _Tones(Color(0xFFF4F1E8), Color(0xFFFFFEFA),
       Color(0xFF213329), Color(0xFF3F6B52), Colors.white, Color(0xFF8A6D3B)),
   AppPalette.midnight: _Tones(Color(0xFFEEF1F6), Color(0xFFFFFFFF),
@@ -60,6 +110,8 @@ const _light = {
 };
 
 const _dark = {
+  AppPalette.meridian: _Tones(Color(0xFF0D1821), Color(0xFF142230),
+      Color(0xFFE8EDF2), Color(0xFF7FB39F), Color(0xFF07231A), Color(0xFFC9A574)),
   AppPalette.sage: _Tones(Color(0xFF111913), Color(0xFF1A251D),
       Color(0xFFE6EDE6), Color(0xFF9CC7A8), Color(0xFF0F2417), Color(0xFFD6BC85)),
   AppPalette.midnight: _Tones(Color(0xFF0C1220), Color(0xFF151D30),
@@ -68,9 +120,48 @@ const _dark = {
       Color(0xFFF2E7DA), Color(0xFFDDA588), Color(0xFF3A1D0E), Color(0xFFB7C091)),
 };
 
+/// Figures line up in columns when the digits are all the same width. It is
+/// the difference between a statement and a spreadsheet.
+const tabularFigures = [FontFeature.tabularFigures()];
+
+/// One scale for the whole app. Roboto is the only family available on both
+/// Android and Windows without shipping a font, so the character comes from
+/// weight, size and letter spacing rather than from a typeface.
+TextTheme _typography(Color ink, Color muted) {
+  TextStyle s(double size, FontWeight weight,
+          {double spacing = 0, Color? color, double? height}) =>
+      TextStyle(
+          fontSize: size,
+          fontWeight: weight,
+          letterSpacing: spacing,
+          height: height,
+          color: color ?? ink);
+  return TextTheme(
+    // Reserved for the one figure that matters most on a screen.
+    displaySmall: s(40, FontWeight.w600, spacing: -1.1, height: 1.08),
+    headlineMedium: s(28, FontWeight.w600, spacing: -0.6, height: 1.15),
+    headlineSmall: s(23, FontWeight.w600, spacing: -0.4, height: 1.2),
+    titleLarge: s(19, FontWeight.w600, spacing: -0.2),
+    titleMedium: s(16, FontWeight.w600, spacing: -0.1),
+    titleSmall: s(14, FontWeight.w600),
+    bodyLarge: s(15.5, FontWeight.w400, height: 1.45),
+    bodyMedium: s(14, FontWeight.w400, height: 1.45),
+    bodySmall: s(12.5, FontWeight.w400, height: 1.4, color: muted),
+    // Eyebrows: small, wide and quiet, the way a statement heads a column.
+    labelLarge: s(13.5, FontWeight.w600, spacing: 0.1),
+    labelMedium: s(11, FontWeight.w600, spacing: 1.1, color: muted),
+    labelSmall: s(10.5, FontWeight.w600, spacing: 1.0, color: muted),
+  );
+}
+
 ThemeData buildTheme(AppPalette palette, Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final t = (dark ? _dark : _light)[palette]!;
+  final muted = Color.alphaBlend(t.ink.withValues(alpha: 0.62), t.surface);
+  final hairline = t.ink.withValues(alpha: dark ? 0.14 : 0.09);
+  final feature = dark
+      ? Color.alphaBlend(t.primary.withValues(alpha: 0.10), t.surface)
+      : const Color(0xFF16293B);
   final scheme = ColorScheme.fromSeed(
     seedColor: t.primary,
     brightness: brightness,
@@ -91,14 +182,56 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: t.background,
+    textTheme: _typography(t.ink, muted),
+    splashFactory: InkSparkle.splashFactory,
     cardTheme: CardThemeData(
       color: t.surface,
       elevation: 0,
       margin: EdgeInsets.zero,
+      // 14 reads as considered; more starts to look like a toy.
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: t.ink.withValues(alpha: 0.08)),
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: hairline),
       ),
+    ),
+    dividerTheme: DividerThemeData(color: hairline, space: 1, thickness: 1),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    }),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: 0.1),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        side: BorderSide(color: t.ink.withValues(alpha: 0.22)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10)),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      side: BorderSide(color: hairline),
+      shape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: muted,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      linearTrackColor: t.ink.withValues(alpha: 0.08),
+      linearMinHeight: 6,
+      color: t.primary,
     ),
     appBarTheme: AppBarTheme(
       backgroundColor: t.background,
@@ -123,12 +256,20 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
     ),
     extensions: [
       AppColors(
-        positive: dark ? const Color(0xFF8FD0A0) : const Color(0xFF2F7041),
-        negative: dark ? const Color(0xFFFFAB9D) : const Color(0xFFA83A2C),
+        positive: dark ? const Color(0xFF8FD0A0) : const Color(0xFF2F6B55),
+        negative: dark ? const Color(0xFFE8A197) : const Color(0xFFA4443A),
+        hairline: hairline,
+        muted: muted,
+        feature: feature,
+        onFeature: dark ? t.ink : const Color(0xFFF2EFE9),
+        metallic: dark ? const Color(0xFFC9A574) : const Color(0xFFB08D57),
+        tint: t.primary.withValues(alpha: dark ? 0.10 : 0.06),
         series: [
+          // Navy first, then forest, then quieter companions. No two sit
+          // close enough in hue to be mistaken for one another.
+          dark ? const Color(0xFF9FC2E0) : const Color(0xFF1E3A56),
           t.primary,
-          t.accent,
-          dark ? const Color(0xFF8DB9D6) : const Color(0xFF4A7A99),
+          dark ? const Color(0xFFC9A574) : const Color(0xFFB08D57),
           dark ? const Color(0xFFD59BB0) : const Color(0xFF955D73),
           dark ? const Color(0xFFB4A9DD) : const Color(0xFF6A5F96),
           dark ? const Color(0xFFE0C07A) : const Color(0xFFA4762A),
