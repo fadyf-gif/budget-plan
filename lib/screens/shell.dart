@@ -4,6 +4,7 @@ import '../engine/occurrences.dart';
 import '../ui/due_review.dart';
 import '../ui/lock_screen.dart';
 import '../ui/scope.dart';
+import '../ui/widgets.dart';
 import 'advisor/advisor_page.dart';
 import 'goals.dart';
 import 'household.dart';
