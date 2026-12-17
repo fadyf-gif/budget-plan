@@ -277,6 +277,43 @@ void main() {
       expect(theme.textTheme.bodyMedium!.fontFamily, isNot('Georgia'));
     });
 
+    test('the navigation rail carries the palette deep tone', () {
+      for (final brightness in Brightness.values) {
+        final theme = buildTheme(AppPalette.ivory, brightness);
+        final colors = theme.extension<AppColors>()!;
+        final rail = theme.navigationRailTheme;
+        expect(rail.backgroundColor, colors.feature,
+            reason: 'the rail and the feature card share one deep tone');
+        expect(rail.selectedLabelTextStyle!.color, colors.onFeature);
+        // An unselected destination recedes but stays readable.
+        expect(contrast(rail.unselectedLabelTextStyle!.color!, colors.feature),
+            greaterThanOrEqualTo(4.5),
+            reason: '$brightness unselected rail labels');
+        expect(contrast(colors.onFeature, colors.feature),
+            greaterThanOrEqualTo(4.5));
+      }
+      expect(buildTheme(AppPalette.ivory, Brightness.light).extension<AppColors>()!.feature,
+          const Color(0xFF14263D));
+    });
+
+    test('each palette takes its deep tone from its own character', () {
+      // A sage theme gets a deep green rail, not somebody else's navy.
+      final tones = {
+        for (final p in AppPalette.values)
+          p: buildTheme(p, Brightness.light).extension<AppColors>()!.feature,
+      };
+      expect(tones[AppPalette.ivory], const Color(0xFF14263D));
+      expect(tones.values.toSet().length, AppPalette.values.length,
+          reason: 'no two palettes share a rail colour');
+      for (final entry in tones.entries) {
+        final colors =
+            buildTheme(entry.key, Brightness.light).extension<AppColors>()!;
+        expect(contrast(colors.onFeature, entry.value),
+            greaterThanOrEqualTo(4.5),
+            reason: '${entry.key.name} rail text');
+      }
+    });
+
     test('progress is shown in green, not in the structural colour', () {
       final colors =
           buildTheme(AppPalette.ivory, Brightness.light).extension<AppColors>()!;

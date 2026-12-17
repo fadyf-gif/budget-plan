@@ -162,7 +162,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                             : NavigationRailLabelType.all,
                         selectedIndex: _section.index,
                         onDestinationSelected: (i) => _go(Section.values[i]),
-                        trailing: const LockButton(),
+                        // The rail is dark now, so anything sitting on it
+                        // has to be told to draw in the light colour.
+                        trailing: IconTheme(
+                          data: IconThemeData(color: context.colors.onFeature),
+                          child: const LockButton(),
+                        ),
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),
                           child: Image.asset('assets/branding/icon.png',
@@ -178,7 +183,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              const VerticalDivider(width: 1),
+              // The rail's own edge separates it from the page; a rule on
+              // top of that would be a second line doing the same job.
+              const SizedBox(width: 1),
               Expanded(child: body),
             ],
           ),

@@ -222,6 +222,49 @@ const _dark = {
       Color(0xFFF2E7DA), Color(0xFFDDA588), Color(0xFF3A1D0E), Color(0xFFB7C091)),
 };
 
+/// The pill behind the selected destination in the navigation rail, with the
+/// green accent bar down its leading edge that the identity calls for.
+class _RailIndicator extends ShapeBorder {
+  const _RailIndicator(this.accent, this.radius);
+
+  final Color accent;
+  final double radius;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRect(rect);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) => Path()
+    ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    final leading = textDirection == TextDirection.rtl ? rect.right - 3 : rect.left;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(leading, rect.top + 5, 3, rect.height - 10),
+          const Radius.circular(2)),
+      Paint()..color = accent,
+    );
+  }
+
+  @override
+  ShapeBorder scale(double t) => this;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _RailIndicator &&
+      other.accent == accent &&
+      other.radius == radius;
+
+  @override
+  int get hashCode => Object.hash(accent, radius);
+}
+
 /// Figures line up in columns when the digits are all the same width. It is
 /// the difference between a statement and a spreadsheet.
 const tabularFigures = [FontFeature.tabularFigures()];
@@ -290,10 +333,15 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
       t.muted ?? Color.alphaBlend(t.ink.withValues(alpha: 0.62), t.surface);
   final hairline =
       t.hairline ?? t.ink.withValues(alpha: dark ? 0.14 : 0.09);
+  // The deep tone a palette uses for its navigation rail and for the one
+  // feature card. Where a palette does not name its own, its ink colour is
+  // already a deep version of its character, so that is used: a sage theme
+  // gets a deep green rail, not somebody else's navy.
   final feature = t.feature ??
       (dark
           ? Color.alphaBlend(t.primary.withValues(alpha: 0.10), t.surface)
-          : const Color(0xFF16293B));
+          : t.ink);
+  final onFeature = t.onFeature ?? (dark ? t.ink : const Color(0xFFF2EFE9));
   final positive =
       t.positive ?? (dark ? const Color(0xFF8FD0A0) : const Color(0xFF2F6B55));
   final radius = t.radius;
@@ -377,8 +425,19 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
       scrolledUnderElevation: 0,
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: t.surface,
-      indicatorColor: t.primary.withValues(alpha: 0.16),
+      // The rail carries the palette's deep tone, the way a private bank's
+      // sidebar anchors the page it sits beside.
+      backgroundColor: feature,
+      indicatorColor: onFeature.withValues(alpha: 0.10),
+      indicatorShape: _RailIndicator(
+          Color.lerp(positive, onFeature, 0.28)!, radius + 3),
+      selectedIconTheme: IconThemeData(color: onFeature),
+      unselectedIconTheme:
+          IconThemeData(color: onFeature.withValues(alpha: 0.62)),
+      selectedLabelTextStyle: TextStyle(
+          color: onFeature, fontWeight: FontWeight.w600, fontSize: 13.5),
+      unselectedLabelTextStyle: TextStyle(
+          color: onFeature.withValues(alpha: 0.62), fontSize: 13.5),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: t.surface,
@@ -398,7 +457,7 @@ ThemeData buildTheme(AppPalette palette, Brightness brightness) {
         hairline: hairline,
         muted: muted,
         feature: feature,
-        onFeature: t.onFeature ?? (dark ? t.ink : const Color(0xFFF2EFE9)),
+        onFeature: onFeature,
         metallic: t.accent,
         radius: radius,
         tint: t.tint ?? t.primary.withValues(alpha: dark ? 0.10 : 0.06),
