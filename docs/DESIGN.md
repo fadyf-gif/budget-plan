@@ -183,6 +183,28 @@ metrics rather than placeholder ones.
 quieter companions. The first four are at least 31 ΔE apart and each holds
 at least 3.5:1 against a card.
 
+## The navigation rail
+
+On a wide screen the rail carries the palette's deep tone, the way a private
+bank's sidebar anchors the page beside it. For Ivory that is `#14263D`, the
+same colour as the one feature card, so the two deep surfaces in the app
+agree.
+
+A palette that does not name its own deep tone takes its ink colour, which is
+already a deep version of its character — so Sage gets a deep green rail and
+Sand a deep brown one, rather than all of them borrowing Ivory's navy. No two
+palettes share a rail colour, and every one holds at least 4.5:1 for its
+label text, both asserted in `test/premium_test.dart`.
+
+The selected destination sits on a 10% ivory pill with a 3px green bar down
+its leading edge, drawn by a custom indicator shape. Unselected labels and
+icons recede to 62% opacity and still clear 4.5:1. The vertical rule that
+used to divide the rail from the page is gone: the rail's own edge already
+does that job.
+
+The bottom navigation bar on a phone is unchanged — there is no left side to
+anchor there, and a dark bar would compete with the system navigation.
+
 ## Launcher icon
 
 A green dollar sign on a brushed navy plate: a diagonal gradient from
