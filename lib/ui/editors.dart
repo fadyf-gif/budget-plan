@@ -542,8 +542,15 @@ Future<void> _followUp(
 }
 
 Future<int?> editDeduction(BuildContext context, Member member,
-        {Deduction? deduction}) =>
-    _edit(
+    {Deduction? deduction}) {
+  // Which pay it comes off. With one job there is nothing to choose, so the
+  // question is not asked.
+  final pays = [
+    for (final i in AppScope.store(context).data.incomes)
+      if (i.memberId == member.id && i.type.isWork)
+        (i.id as Object, i.label.isEmpty ? i.type.label : i.label),
+  ];
+  return _edit(
       context,
       table: 'deductions',
       title: deduction == null ? 'Add a payroll deduction' : 'Edit deduction',
@@ -552,17 +559,17 @@ Future<int?> editDeduction(BuildContext context, Member member,
       prepare: (v) => {...v, 'member_id': member.id},
       intro:
           'RRSP contributions are not entered here. Add the RRSP account and mark it as taken from pay.',
-      fields: const [
-        Field('label', 'Name', FieldType.text,
+      fields: [
+        const Field('label', 'Name', FieldType.text,
             required: true, example: 'Pension plan, union dues, health plan'),
-        Field('kind', 'Tax treatment', FieldType.choice,
+        const Field('kind', 'Tax treatment', FieldType.choice,
             required: true,
             why:
                 'Before-tax deductions (pension, union dues) lower taxable income. After-tax ones only lower take-home pay.',
             options: [('pretax', 'Before tax'), ('aftertax', 'After tax')]),
-        Field('amount_cents', 'Amount', FieldType.money,
+        const Field('amount_cents', 'Amount', FieldType.money,
             required: true, empty: 0),
-        Field('frequency', 'How often', FieldType.choice,
+        const Field('frequency', 'How often', FieldType.choice,
             required: true,
             options: [
               ('weekly', 'Weekly'),
@@ -571,8 +578,13 @@ Future<int?> editDeduction(BuildContext context, Member member,
               ('monthly', 'Monthly'),
               ('annual', 'Once a year'),
             ]),
-      ],
-    );
+        if (pays.length > 1)
+          Field('income_id', 'Comes off which pay', FieldType.choice,
+              options: pays,
+              why: 'It then rises and falls with that job alone. Leave it '
+                  'blank if it is split across the pay as a whole.'),
+      ]);
+}
 
 /// Kinds of debt that can be secured against a property or vehicle.
 const _securable = {
@@ -589,6 +601,17 @@ Future<int?> editAccount(BuildContext context,
   final store = AppScope.store(context);
   final data = store.data;
   final people = [for (final m in data.members) (m.id as Object, m.name)];
+  // Which pay a payroll contribution comes off, for a household where
+  // someone has more than one job.
+  final workPays = [
+    for (final i in data.incomes)
+      if (i.type.isWork)
+        (
+          i.id as Object,
+          '${data.member(i.memberId)?.name ?? ''}: '
+              '${i.label.isEmpty ? i.type.label : i.label}'
+        ),
+  ];
   final assets = [
     for (final a in data.openAccounts)
       if ((a.kind == AccountKind.property || a.kind == AccountKind.vehicle) &&
@@ -727,6 +750,14 @@ Future<int?> editAccount(BuildContext context,
           why:
               'Group plans taken from pay lower take-home pay and tax at source.',
           visible: (v) => of(v) == AccountKind.rrsp),
+      Field('payroll_income_id', 'Comes off which pay', FieldType.choice,
+          options: workPays,
+          why: 'It then rises and falls with that job alone. Leave it blank '
+              'if it is split across the pay as a whole.',
+          visible: (v) =>
+              workPays.length > 1 &&
+              of(v) == AccountKind.rrsp &&
+              (v['via_payroll'] as int? ?? 0) == 1),
       Field('room_cents', 'Available contribution room', FieldType.money,
           why:
               'From your CRA account. Leave blank if unknown; room is never assumed.',

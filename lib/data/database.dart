@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
-const schemaVersion = 16;
+const schemaVersion = 17;
 
 const tables = [
   'members', 'dependant_supporters', 'life_events', 'incomes', 'deductions', 'accounts', 'account_owners', 'resp_beneficiaries',
@@ -577,6 +577,22 @@ const _version13 = [
 /// suggested goal keeps a key so it is never created twice, a state the
 /// household controls, and a flag that stops later updates overwriting
 /// anything they changed.
+/// Lets a payroll deduction, and an RRSP taken from pay, name the income it
+/// comes off. Someone with two jobs has deductions on each, and splitting
+/// them across both pays was the only thing the app could do before.
+const _version17 = [
+  'ALTER TABLE deductions ADD COLUMN income_id INTEGER '
+      'REFERENCES incomes(id) ON DELETE SET NULL',
+  'ALTER TABLE accounts ADD COLUMN payroll_income_id INTEGER '
+      'REFERENCES incomes(id) ON DELETE SET NULL',
+];
+
+Future<void> upgradeToVersion17(DatabaseExecutor db) async {
+  for (final statement in _version17) {
+    await db.execute(statement);
+  }
+}
+
 /// Widens the status a reviewable figure can have, so a value the app worked
 /// out by indexing last year's published figure is never shown as though CRA
 /// had published it. SQLite cannot alter a CHECK constraint, so the table is
@@ -781,6 +797,7 @@ Future<void> createSchema(DatabaseExecutor db) async {
   await upgradeToVersion14(db);
   await upgradeToVersion15(db);
   await upgradeToVersion16(db);
+  await upgradeToVersion17(db);
 }
 
 const _v1Kinds = {

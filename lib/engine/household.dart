@@ -687,6 +687,18 @@ class HouseholdData {
     int withPay(int yearly) =>
         fullWork == 0 ? yearly : mulDivRound(yearly, paidWork, fullWork);
 
+    // A deduction tied to one income shrinks with that income alone. Someone
+    // with two jobs has a pension deducted from one of them, and spreading
+    // it across both would misstate the tax on each.
+    int withIncome(int yearly, int? incomeId) {
+      if (incomeId == null) return withPay(yearly);
+      final source = own.where((i) => i.id == incomeId).firstOrNull;
+      // The income it named is gone or belongs to someone else: fall back to
+      // the person's pay as a whole rather than dropping the deduction.
+      if (source == null) return withPay(yearly);
+      return mulDivRound(yearly, workPayPct(source), 100);
+    }
+
     var payrollRrsp = 0;
     var personalRrsp = 0;
     var fhsa = 0;
@@ -695,7 +707,8 @@ class HouseholdData {
     for (final a in openAccounts.where((a) => a.ownerId == member.id)) {
       if (a.kind == AccountKind.rrsp) {
         if (a.viaPayroll) {
-          payrollRrsp += withPay(a.annualContributionCents);
+          payrollRrsp +=
+              withIncome(a.annualContributionCents, a.payrollIncomeId);
         } else {
           personalRrsp += a.annualContributionCents;
         }
@@ -710,7 +723,8 @@ class HouseholdData {
     var pretax = 0;
     var aftertax = 0;
     for (final d in deductions.where((d) => d.memberId == member.id)) {
-      final yearly = withPay(annualCents(d.amountCents, d.frequency));
+      final yearly =
+          withIncome(annualCents(d.amountCents, d.frequency), d.incomeId);
       if (d.pretax) {
         pretax += yearly;
       } else {

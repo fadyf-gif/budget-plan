@@ -215,6 +215,10 @@ class Deduction {
   int get amountCents => _int(row['amount_cents']) ?? 0;
   Frequency get frequency => Frequency.parse(_str(row['frequency']));
   bool get archived => _bool(row['archived']);
+
+  /// The income this comes off, when the household said which. Null means it
+  /// is taken across whatever work pay the person has.
+  int? get incomeId => _int(row['income_id']);
 }
 
 enum AccountKind {
@@ -273,6 +277,10 @@ class Account {
   Frequency get contributionFrequency =>
       Frequency.parse(_str(row['contribution_frequency']));
   bool get viaPayroll => _bool(row['via_payroll']);
+
+  /// For an account taken from pay: which income it comes off, when the
+  /// household said which.
+  int? get payrollIncomeId => _int(row['payroll_income_id']);
   int? get returnBps => _int(row['return_bps']);
   int get feeBps => _int(row['fee_bps']) ?? 0;
   int? get roomCents => _int(row['room_cents']);
