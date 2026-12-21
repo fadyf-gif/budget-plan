@@ -67,15 +67,27 @@ class _SpendingPageState extends State<SpendingPage> {
         .obligations(store.today)
         .where((o) => o.source != 'bill')
         .toList();
-    final all = data
+    final committed = data
         .obligations(store.today)
         .fold<int>(0, (s, o) => s + o.annualCents);
+    // Everyday spending is money going out of the household every month just
+    // as surely as a bill is, so the totals at the top count both.
+    final everyday =
+        data.budgets.fold<int>(0, (s, b) => s + b.monthlyCents) * 12;
+    final all = committed + everyday;
     return [
       ResponsiveGrid(
         minWidth: 165,
         children: [
           StatCard(label: 'A week', value: money(weeklyFromAnnual(all))),
-          StatCard(label: 'A month', value: money(monthlyFromAnnual(all))),
+          StatCard(
+            label: 'A month',
+            value: money(monthlyFromAnnual(all)),
+            detail: everyday == 0
+                ? 'Bills and payments'
+                : '${money(monthlyFromAnnual(committed))} bills and payments '
+                    '+ ${money(monthlyFromAnnual(everyday))} everyday',
+          ),
           StatCard(label: 'A year', value: money(all)),
         ],
       ),

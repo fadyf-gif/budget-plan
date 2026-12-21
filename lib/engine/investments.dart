@@ -215,3 +215,49 @@ SavingsPlan savingsPlan({
     expectedDate: expected,
   );
 }
+
+/// Where a debt stands, for a goal whose point is to clear it.
+///
+/// A savings goal asks "how much more do I need?". A payoff asks "how much
+/// is left, and when does it end?" — different arithmetic, different words,
+/// and a different sense of finished.
+class PayoffPlan {
+  const PayoffPlan({
+    required this.owingCents,
+    required this.originalCents,
+    required this.repaidCents,
+    required this.percentDone,
+    required this.monthlyPaymentCents,
+    required this.clearedOn,
+    required this.monthsLeft,
+    required this.interestLeftCents,
+  });
+
+  /// What is still owed today.
+  final int owingCents;
+
+  /// What was borrowed, where it is recorded. Equal to the balance when it
+  /// is not, in which case progress cannot be measured.
+  final int originalCents;
+
+  /// Principal paid off so far.
+  final int repaidCents;
+
+  /// 0 to 100, floored so a debt still owing never reads as finished.
+  final int percentDone;
+
+  final int monthlyPaymentCents;
+
+  /// When the current payment clears it, or null when the terms are not
+  /// recorded or the payment never clears the debt.
+  final DateTime? clearedOn;
+  final int? monthsLeft;
+
+  /// Interest still to pay on the current schedule.
+  final int interestLeftCents;
+
+  bool get cleared => owingCents <= 0;
+
+  /// True when the original amount is unknown, so progress is not meaningful.
+  bool get progressUnknown => originalCents <= owingCents;
+}

@@ -4,8 +4,10 @@ import '../core/dates.dart';
 import '../core/money.dart';
 import '../data/models.dart';
 import '../engine/household.dart';
-import '../ui/charts.dart';
+import '../engine/investments.dart';
 import '../ui/alternatives_dialog.dart';
+import '../ui/charts.dart';
+import '../ui/premium.dart';
 import '../ui/contribution_tracker.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
@@ -135,6 +137,10 @@ class SavingsGoalCard extends StatelessWidget {
     final store = AppScope.store(context);
     final data = store.data;
     final today = store.today;
+    // A debt is cleared, not saved up, so it gets its own card.
+    final payoff = data.payoffFor(goal, today);
+    if (payoff != null) return _PayoffCard(goal: goal, plan: payoff);
+
     final plan = data.planFor(goal, today);
     if (plan == null) {
       return Panel(
@@ -342,6 +348,70 @@ class _InvestmentGoalCardState extends State<InvestmentGoalCard> {
                     money(p.valueCents)),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A goal whose point is to clear a debt.
+///
+/// It says what is still owed, how much of the loan has been paid off, when
+/// it ends on the current payment and what the remaining interest costs —
+/// none of which a savings card can say, because none of it is saving.
+class _PayoffCard extends StatelessWidget {
+  const _PayoffCard({required this.goal, required this.plan});
+
+  final Goal goal;
+  final PayoffPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _goalHeader(context, goal),
+          if (plan.cleared)
+            Row(children: [
+              Icon(Icons.check_circle_outline, color: colors.positive),
+              const SizedBox(width: 8),
+              Expanded(
+                  child: Text('Cleared.',
+                      style: context.text.titleMedium
+                          ?.copyWith(color: colors.positive))),
+            ])
+          else ...[
+            if (!plan.progressUnknown) ...[
+              ProgressTrack(plan.repaidCents / plan.originalCents, height: 10),
+              const SizedBox(height: 8),
+              Fact('Paid off',
+                  '${money(plan.repaidCents)} of ${money(plan.originalCents)} (${plan.percentDone}%)'),
+            ],
+            Fact('Still owing', money(plan.owingCents), strong: true),
+            if (plan.monthlyPaymentCents > 0)
+              Fact('Payment', '${money(plan.monthlyPaymentCents)} a month'),
+            if (plan.clearedOn != null)
+              Fact('Clear on this payment', niceDate(plan.clearedOn!))
+            else if (plan.monthlyPaymentCents > 0)
+              const Missing(
+                  'The payment recorded does not cover the interest, so the '
+                  'balance never reaches zero.'),
+            if (plan.interestLeftCents > 0)
+              Fact('Interest still to pay', money(plan.interestLeftCents)),
+            if (plan.progressUnknown)
+              const Missing(
+                  'Record what was originally borrowed to see how far along '
+                  'this is.'),
+            const Divider(),
+            Text(
+                'This is reached by paying the balance down to nothing. Extra '
+                'put against it saves interest rather than earning a return, '
+                'so it is not compared with investing here — the Financial '
+                'Advisor does that.',
+                style: context.text.bodySmall),
+          ],
         ],
       ),
     );

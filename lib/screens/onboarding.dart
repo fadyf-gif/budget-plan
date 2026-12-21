@@ -334,26 +334,26 @@ class _OnboardingState extends State<Onboarding> {
   Widget _categoryPicker(BuildContext context, List<String> categories) {
     final data = AppScope.store(context).data;
     return Panel(
-      note: 'Tap what applies and enter the amount.',
+      note: 'Tap what applies and enter the amount. Tap a kind again to add '
+          'another — two car payments and three policies are each recorded '
+          'separately, not added together.',
       child: Align(
         alignment: Alignment.centerLeft,
         child: Wrap(spacing: 8, runSpacing: 8, children: [
           for (final c in categories)
-            ActionChip(
-              avatar: Icon(
-                  data.recurring.any((r) => r.category == c)
-                      ? Icons.check
-                      : Icons.add,
-                  size: 18),
-              label: Text(c),
-              onPressed: () {
-                final existing =
-                    data.recurring.where((r) => r.category == c).toList();
-                editRecurring(context,
-                    category: c,
-                    payment: existing.length == 1 ? existing.first : null);
-              },
-            ),
+            Builder(builder: (context) {
+              final recorded =
+                  data.recurring.where((r) => r.category == c).length;
+              return ActionChip(
+                avatar: Icon(recorded == 0 ? Icons.add : Icons.add_circle,
+                    size: 18),
+                // Always starts a new one. Changing one already recorded is
+                // done by tapping it in the list underneath, so nothing is
+                // overwritten by accident.
+                label: Text(recorded == 0 ? c : '$c ($recorded)'),
+                onPressed: () => editRecurring(context, category: c),
+              );
+            }),
         ]),
       ),
     );

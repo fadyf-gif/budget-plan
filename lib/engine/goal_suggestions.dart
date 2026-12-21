@@ -107,14 +107,22 @@ List<GoalSuggestion> suggestGoals(Planning p) {
       name: several ? 'Pay Off Mortgage (${m.account.name})' : 'Pay Off Mortgage',
       longTerm: true,
       category: 'Mortgage',
-      targetCents: m.balanceCents,
-      savedCents: 0,
+      // A mortgage is measured by what has been paid off, not by a sum to
+      // accumulate: the target is the original loan and the progress is the
+      // principal already repaid. Where the original was never recorded,
+      // the balance stands in and progress reads as nothing yet.
+      targetCents: m.mortgage.originalCents ?? m.balanceCents,
+      savedCents: (m.mortgage.originalCents ?? m.balanceCents) - m.balanceCents,
       priority: 3,
       plannedMonthlyCents: m.monthlyCents,
       targetDate: addMonths(p.today, m.result.months),
       linkedAccountId: m.account.id,
       rationale:
-          'Outstanding balance ${formatMoney(m.balanceCents, showCents: false)} at ${m.mortgage.rateBps / 100}%. On the current payment it ends ${m.result.months} months from now; set an earlier date to see what faster repayment needs.',
+          'Owing ${formatMoney(m.balanceCents, showCents: false)} at '
+          '${m.mortgage.rateBps / 100}%. On the current payment it is clear '
+          'in ${m.result.months} months. This goal is reached by paying the '
+          'balance down to nothing, not by saving the amount up, so extra '
+          'put against it saves interest rather than earning a return.',
       assumptions: const [
         'The rate stays the same until the term ends. Renewal rates are unknown.',
       ],

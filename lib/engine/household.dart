@@ -1113,8 +1113,62 @@ class HouseholdData {
     );
   }
 
+  /// A goal that clears a debt rather than building savings.
+  ///
+  /// The test is the account it is linked to: nobody saves up a mortgage, so
+  /// a goal pointing at a liability is a payoff and is worked out by paying
+  /// the debt down, not by accumulating a sum at a rate of return.
+  bool isPayoffGoal(Goal goal) {
+    final id = goal.linkedAccountId;
+    if (id == null) return false;
+    return account(id)?.kind.isLiability ?? false;
+  }
+
+  /// What is still owed on a payoff goal, and how far it has come.
+  ///
+  /// Progress is principal repaid, so a mortgage three quarters paid reads
+  /// as three quarters done rather than as nothing saved. Where the original
+  /// amount was never recorded there is nothing to measure against, and the
+  /// plan says so by reporting no progress rather than inventing some.
+  PayoffPlan? payoffFor(Goal goal, DateTime today) {
+    final id = goal.linkedAccountId;
+    if (id == null) return null;
+    final debt = account(id);
+    if (debt == null || !debt.kind.isLiability) return null;
+    final owing = balanceOf(debt).abs();
+    final details = mortgageFor(debt.id);
+    final original = details?.originalCents ?? goal.targetCents;
+    final repaid = original > owing ? original - owing : 0;
+
+    MortgageResult? schedule;
+    if (details != null && owing > 0) {
+      schedule = mortgageResult(details, owing);
+    }
+    final monthsLeft = schedule == null || !schedule.paidOff
+        ? null
+        : (schedule.payments * 12 / schedule.perYear).ceil();
+    return PayoffPlan(
+      owingCents: owing,
+      originalCents: original,
+      repaidCents: repaid,
+      percentDone: original <= 0 ? 0 : (repaid * 100 / original).floor(),
+      monthlyPaymentCents:
+          details == null ? 0 : annualMortgagePayment(details, owing) ~/ 12,
+      clearedOn: monthsLeft == null ? null : addMonths(today, monthsLeft),
+      monthsLeft: monthsLeft,
+      interestLeftCents: schedule?.totalInterestCents ?? 0,
+    );
+  }
+
+  /// The recorded terms for a debt account, when there are any.
+  Mortgage? mortgageFor(int accountId) =>
+      mortgages.where((m) => m.accountId == accountId).firstOrNull;
+
   SavingsPlan? planFor(Goal goal, DateTime today) {
     final date = goal.targetDate;
+    // A payoff is measured by payoffFor; a savings plan would price it as a
+    // sum to accumulate, which is the wrong question entirely.
+    if (isPayoffGoal(goal)) return null;
     if (goal.longTerm || date == null || goal.targetCents <= 0) return null;
     return savingsPlan(
       targetCents: goal.targetCents,
