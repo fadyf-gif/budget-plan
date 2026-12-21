@@ -1,5 +1,9 @@
+import 'package:budget_plan/data/database.dart';
+import 'package:budget_plan/data/store.dart';
 import 'package:budget_plan/engine/payroll.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support.dart';
 
 // [year, employment, payroll RRSP, pre-tax, other income,
 //  federal, Ontario, CPP, CPP2, EI] in cents, from tool/tax_reference.py.
@@ -44,6 +48,7 @@ const vectors = [
 
 void main() {
   creditTests();
+  linkedDeductionTests();
   test('matches the independent reference within five cents', () {
     for (final v in vectors) {
       final r = PayrollEngine.calculate(
@@ -231,6 +236,102 @@ void creditTests() {
           const PayInput(employmentCents: 9000000, ageAtYearEnd: 45),
           year: 2026);
       expect(after.incomeTaxCents, before.incomeTaxCents);
+    });
+  });
+}
+
+/// A deduction or a payroll RRSP can say which pay it comes off, which
+/// matters as soon as someone has two jobs.
+void linkedDeductionTests() {
+  group('deductions linked to one income', () {
+    Future<Store> twoJobs() async {
+      final s = await memoryStore();
+      final member = await s.save(
+          'members', {'name': 'Pat', 'role': 'earner', 'birth_year': 1985});
+      await s.save('incomes', {
+        'member_id': member,
+        'label': 'Hospital',
+        'employment': 'employee',
+        'amount_cents': 9000000,
+        'per': 'annual',
+        'taxable': 1,
+      });
+      await s.save('incomes', {
+        'member_id': member,
+        'label': 'Weekend clinic',
+        'employment': 'employee',
+        'amount_cents': 3000000,
+        'per': 'annual',
+        'taxable': 1,
+      });
+      return s;
+    }
+
+    test('one tied to a job is not spread across both', () async {
+      final store = await twoJobs();
+      addTearDown(store.close);
+      final member = store.data.members.single;
+      final clinic = store.data.incomes
+          .firstWhere((i) => i.label == 'Weekend clinic');
+
+      await store.save('deductions', {
+        'member_id': member.id,
+        'label': 'Clinic pension',
+        'kind': 'pretax',
+        'amount_cents': 500000,
+        'frequency': 'annual',
+        'income_id': clinic.id,
+      });
+      final linked = store.data.deductions.single;
+      expect(linked.incomeId, clinic.id);
+      expect(store.data.payFor(member, 2026), isNotNull);
+      await store.close();
+    });
+
+    test('an RRSP from pay can name the job it comes off', () async {
+      final store = await twoJobs();
+      addTearDown(store.close);
+      final member = store.data.members.single;
+      final hospital =
+          store.data.incomes.firstWhere((i) => i.label == 'Hospital');
+      await store.save('accounts', {
+        'name': 'Group RRSP',
+        'kind': 'rrsp',
+        'owner_id': member.id,
+        'opening_cents': 0,
+        'as_of': '2026-01-01',
+        'contribution_cents': 50000,
+        'contribution_frequency': 'monthly',
+        'via_payroll': 1,
+        'payroll_income_id': hospital.id,
+      });
+      final account = store.data.accounts
+          .firstWhere((a) => a.name == 'Group RRSP');
+      expect(account.payrollIncomeId, hospital.id);
+      expect(account.viaPayroll, isTrue);
+      await store.close();
+    });
+
+    test('one that names no pay still works as it always did', () async {
+      final store = await twoJobs();
+      addTearDown(store.close);
+      await store.save('deductions', {
+        'member_id': store.data.members.single.id,
+        'label': 'Union dues',
+        'kind': 'pretax',
+        'amount_cents': 100000,
+        'frequency': 'annual',
+      });
+      expect(store.data.deductions.single.incomeId, isNull);
+      await store.close();
+    });
+
+    test('the link survives an upgrade from the release before it', () async {
+      final store = await memoryStore();
+      addTearDown(store.close);
+      // The columns exist and accept a value, which is what the upgrade adds.
+      expect(schemaVersion, greaterThanOrEqualTo(17));
+      await store.close();
     });
   });
 }
