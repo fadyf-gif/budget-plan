@@ -107,11 +107,43 @@ void main() {
     addTearDown(s.close);
     final m = find(s, 'mortgage-');
     await s.adoptSuggestion(m, 'active');
-    final before = byKey(s, m.key)!.targetCents;
+    final repaidBefore = byKey(s, m.key)!.savedCents;
+    final target = byKey(s, m.key)!.targetCents;
     final account = s.data.accounts.firstWhere((a) => a.name == 'Mortgage');
     await s.save('accounts', {'id': account.id, 'opening_cents': 30000000});
     expect(await s.syncSuggestedGoals(), greaterThan(0));
-    expect(byKey(s, m.key)!.targetCents, lessThan(before));
+    // Paying a mortgage down is progress toward clearing it, not a smaller
+    // target: what was borrowed does not change because some of it was paid.
+    expect(byKey(s, m.key)!.savedCents, greaterThan(repaidBefore));
+    expect(byKey(s, m.key)!.targetCents, target);
+  });
+
+  test('a mortgage goal is a payoff, not a pot to save up', () async {
+    final s = await couple();
+    addTearDown(s.close);
+    await s.adoptSuggestion(find(s, 'mortgage-'), 'active');
+    final goal = byKey(s, find(s, 'mortgage-').key)!;
+    expect(s.data.isPayoffGoal(goal), isTrue);
+    // A savings plan would price it as a sum to accumulate.
+    expect(s.data.planFor(goal, s.today), isNull);
+
+    final payoff = s.data.payoffFor(goal, s.today)!;
+    final account = s.data.accounts.firstWhere((a) => a.name == 'Mortgage');
+    expect(payoff.owingCents, s.data.balanceOf(account).abs());
+    expect(payoff.cleared, isFalse);
+    expect(payoff.percentDone, lessThan(100),
+        reason: 'a debt still owing is never finished');
+    expect(payoff.monthlyPaymentCents, greaterThan(0));
+  });
+
+  test('an ordinary savings goal is not treated as a payoff', () async {
+    final s = await couple();
+    addTearDown(s.close);
+    final resp = find(s, 'resp-');
+    await s.adoptSuggestion(resp, 'active');
+    final goal = byKey(s, resp.key)!;
+    expect(s.data.isPayoffGoal(goal), isFalse);
+    expect(s.data.payoffFor(goal, s.today), isNull);
   });
 
   test('a removed suggestion stays removed and can be restored', () async {
