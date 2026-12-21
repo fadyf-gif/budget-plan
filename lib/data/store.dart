@@ -10,6 +10,7 @@ import '../engine/assumptions.dart';
 import '../engine/goal_suggestions.dart';
 import '../engine/household.dart';
 import '../engine/planning.dart';
+import '../engine/schedule.dart';
 import 'database.dart';
 import 'encryption.dart';
 import 'models.dart';
@@ -226,19 +227,37 @@ class Store extends ChangeNotifier {
     return changes;
   }
 
-  Map<String, Object?> _goalValues(GoalSuggestion s) => {
-        'name': s.name,
-        'kind': s.longTerm ? 'long' : 'short',
-        'category': s.category,
-        'target_cents': s.targetCents,
-        'saved_cents': s.savedCents,
-        'planned_cents': s.plannedMonthlyCents,
-        'target_date': s.targetDate == null ? null : isoDate(s.targetDate!),
-        'priority': s.priority,
-        'notes': s.notes,
-        'linked_account_id': s.linkedAccountId,
-        'linked_member_id': s.linkedMemberId,
-      };
+  Map<String, Object?> _goalValues(GoalSuggestion s) {
+    // A goal built from the household's own records carries those records
+    // with it: which account the money goes into, and which account it comes
+    // from. Without that the goal looks empty on arrival and the same
+    // contribution has to be entered a second time.
+    final linked = s.linkedAccountId == null
+        ? null
+        : data.account(s.linkedAccountId!);
+    // A debt is not somewhere savings are kept, so a payoff goal links to it
+    // without claiming it as the saving account.
+    final savesInto =
+        linked != null && !linked.kind.isLiability ? linked.id : null;
+    return {
+      'name': s.name,
+      'kind': s.longTerm ? 'long' : 'short',
+      'category': s.category,
+      'target_cents': s.targetCents,
+      'saved_cents': s.savedCents,
+      'planned_cents': s.plannedMonthlyCents,
+      // plannedMonthlyCents is a monthly figure, so the goal has to read it
+      // as one.
+      'frequency': Frequency.monthly.name,
+      'saving_account_id': savesInto,
+      'funding_account_id': linked?.fundingAccountId,
+      'target_date': s.targetDate == null ? null : isoDate(s.targetDate!),
+      'priority': s.priority,
+      'notes': s.notes,
+      'linked_account_id': s.linkedAccountId,
+      'linked_member_id': s.linkedMemberId,
+    };
+  }
 
   /// Records the household's decision about a suggestion (suggested,
   /// active, postponed or dismissed), creating the goal on first use and

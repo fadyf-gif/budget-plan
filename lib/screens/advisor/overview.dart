@@ -8,8 +8,10 @@ import 'package:flutter/material.dart';
 import '../../core/dates.dart';
 import '../../core/iterable.dart';
 import '../../core/money.dart';
+import '../../data/models.dart';
 import '../../engine/advisor.dart';
 import '../../engine/allocation.dart';
+import '../../engine/household.dart';
 import '../../engine/planning.dart';
 import '../../engine/references.dart';
 import '../../engine/report.dart';
@@ -390,7 +392,8 @@ class _ScenarioViewState extends State<ScenarioView> {
       intro: 'Fill in only what changes.',
       fields: const [
         Field('invest', 'Extra invested each month', FieldType.money),
-        Field('resp', 'Extra to the RESP each month', FieldType.money),
+        Field('resp', 'Extra to the RESP each month', FieldType.money,
+            why: _recordedRespNote(AppScope.store(context).data)),
         Field('mortgage', 'Extra on the mortgage each month',
             FieldType.money),
         Field('payment', 'New monthly payment or cost', FieldType.money),
@@ -468,4 +471,17 @@ class SourcesView extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// What the household already puts into RESPs, so a what-if asks for the
+/// change on top rather than looking like the same question again.
+String _recordedRespNote(HouseholdData data) {
+  final monthly = data.openAccounts
+          .where((a) => a.kind == AccountKind.resp)
+          .fold<int>(0, (s, a) => s + a.annualContributionCents) ~/
+      12;
+  return monthly == 0
+      ? 'On top of anything already recorded on the RESP accounts.'
+      : 'On top of the ${money(monthly)} a month already recorded on your '
+          'RESP accounts. Leave it empty to keep that as it is.';
 }
