@@ -10,6 +10,7 @@ import '../data/models.dart';
 import '../engine/household.dart';
 import '../engine/schedule.dart';
 import 'alternatives_dialog.dart';
+import 'adviser_editors.dart';
 import 'forms.dart';
 import 'scope.dart';
 import 'widgets.dart';
@@ -862,6 +863,18 @@ Future<int?> editAccount(BuildContext context,
       });
     }
   });
+
+  // A mortgage is a balance and a set of terms, and they belong together.
+  // Taking the balance here and leaving the rate, amortization and payment
+  // to another screen is what led to the same mortgage being entered twice,
+  // so the terms follow straight on from the balance.
+  if (id != null &&
+      of(row) == AccountKind.mortgage &&
+      context.mounted &&
+      store.data.mortgages.every((m) => m.accountId != id)) {
+    final saved = store.data.account(id!);
+    if (saved != null) await editMortgage(context, saved);
+  }
   return id;
 }
 

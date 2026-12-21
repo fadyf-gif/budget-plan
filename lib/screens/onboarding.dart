@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../engine/goal_suggestions.dart';
-import '../engine/planning.dart';
 import '../data/models.dart';
+import '../engine/goal_suggestions.dart';
+import '../engine/mortgage.dart';
+import '../engine/planning.dart';
 import '../ui/adviser_editors.dart';
 import '../ui/editors.dart';
 import '../ui/scope.dart';
@@ -302,6 +303,15 @@ class _OnboardingState extends State<Onboarding> {
       'other' => ['Utilities'],
       _ => const <String>[],
     };
+    // A mortgage already recorded carries its own payment, so asking for it
+    // again as a bill would be the same thing entered twice.
+    final mortgageAccounts = data.openAccounts
+        .where((a) => a.kind == AccountKind.mortgage)
+        .toList();
+    final asked = [
+      for (final c in wanted)
+        if (!(c == 'Mortgage' && mortgageAccounts.isNotEmpty)) c,
+    ];
     final shown = data.recurring.where((r) => wanted.contains(r.category));
     return [
       Panel(
@@ -323,12 +333,63 @@ class _OnboardingState extends State<Onboarding> {
           ]),
         ),
       ),
-      if (wanted.isNotEmpty) ...[
+      if (answer == 'mortgage') ...[
         const SizedBox(height: 12),
-        _categoryPicker(context, wanted),
+        _mortgagePanel(context, mortgageAccounts),
+      ],
+      if (asked.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _categoryPicker(context, asked),
         for (final r in shown) RecurringTile(r),
       ],
     ];
+  }
+
+  /// The mortgage, entered once: balance and terms together, with the
+  /// payment read back from them rather than asked for a second time.
+  Widget _mortgagePanel(BuildContext context, List<Account> accounts) {
+    final store = AppScope.store(context);
+    final data = store.data;
+    if (accounts.isEmpty) {
+      return Panel(
+        title: 'Your mortgage',
+        note: 'Add it once, with the balance and the terms together. The '
+            'payment, the interest and the payoff date all come from it, so '
+            'you will not be asked for them again.',
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            onPressed: () =>
+                editAccount(context, kind: AccountKind.mortgage),
+            icon: const Icon(Icons.add),
+            label: const Text('Add the mortgage'),
+          ),
+        ),
+      );
+    }
+    return Panel(
+      title: accounts.length == 1 ? 'Your mortgage' : 'Your mortgages',
+      note: 'Taken from the mortgage itself, so it is recorded in one place.',
+      child: Column(children: [
+        for (final a in accounts)
+          Builder(builder: (context) {
+            final terms = data.mortgageFor(a.id);
+            final owing = data.balanceOf(a).abs();
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(a.name),
+              subtitle: Text(terms == null
+                  ? '${money(owing)} owing. The rate and amortization are '
+                      'still needed before the payment can be worked out.'
+                  : '${money(owing)} owing at ${terms.rateBps / 100}%. '
+                      'Payment ${money(annualMortgagePayment(terms, owing) ~/ 12)} '
+                      'a month.'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => editMortgage(context, a),
+            );
+          }),
+      ]),
+    );
   }
 
   Widget _categoryPicker(BuildContext context, List<String> categories) {
