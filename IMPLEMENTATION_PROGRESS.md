@@ -427,3 +427,35 @@ encryption, backups and cross-device restore, offline enforcement.
 **Still missing, and said so**: dividend and interest taxation on
 non-registered accounts; CPP survivor benefits; the Ontario age amount
 (no published figure could be sourced); provinces other than Ontario.
+
+## Brief 13: fixes from the first real test
+
+Six things the household hit on first use, all of them entry-flow or
+modelling problems rather than arithmetic.
+
+1. **Several of the same kind could not be recorded.** A category chip edited
+   the entry that existed instead of adding another, so two car payments or
+   three policies had to be summed into one. The chip now always starts a new
+   entry and shows how many are recorded; changing one is done by tapping it
+   in the list underneath.
+2. **The mortgage was entered in three places** — balance on the account,
+   payment as a bill, terms on another screen. Saving a mortgage account now
+   goes straight into its terms, and the housing step shows the payment read
+   back from them instead of asking for it again.
+3. **A mortgage goal was treated as a savings pot.** It now has its own card
+   and its own arithmetic: progress is principal repaid, the target is what
+   was borrowed, and the projection is the amortization rather than a sum
+   accumulating at a rate of return (`PayoffPlan`, `HouseholdData.payoffFor`).
+4. **The same contribution was entered up to three times.** An adopted goal
+   now carries the account it saves into, the account it is funded from and
+   its monthly frequency, so a RESP contribution recorded on the account
+   reaches the goal and its tracker. The adviser's what-if says what is
+   already recorded, so it reads as a change on top rather than the same
+   question again.
+5. **The bills total left out everyday spending.** The week, month and year
+   figures now count obligations plus the everyday estimates, and the monthly
+   card says how it splits.
+6. **Deductions could not be tied to one job.** Schema v17 lets a payroll
+   deduction, and an RRSP taken from pay, name the income it comes off, so
+   someone with two jobs is modelled correctly. Left unset, behaviour is
+   exactly as before.
