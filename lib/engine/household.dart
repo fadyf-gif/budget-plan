@@ -1178,6 +1178,17 @@ class HouseholdData {
   Mortgage? mortgageFor(int accountId) =>
       mortgages.where((m) => m.accountId == accountId).firstOrNull;
 
+  /// What a goal takes out of a month, whether it is savings or a debt
+  /// being cleared. A payoff has no savings plan to price, so the extra the
+  /// household said they would put against it is what it costs them.
+  int monthlyCommitmentFor(Goal goal, DateTime today) {
+    final plan = planFor(goal, today);
+    if (plan != null) return plan.monthlyCents;
+    final planned = goal.plannedCents ?? 0;
+    final perYear = goal.frequency.perYear == 0 ? 12 : goal.frequency.perYear;
+    return planned * perYear ~/ 12;
+  }
+
   SavingsPlan? planFor(Goal goal, DateTime today) {
     final date = goal.targetDate;
     // A payoff is measured by payoffFor; a savings plan would price it as a

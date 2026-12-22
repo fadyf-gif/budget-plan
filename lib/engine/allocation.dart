@@ -173,13 +173,7 @@ Allocation? buildAllocation(Planning p) {
       if (a.essential != b.essential) return a.essential ? -1 : 1;
       return a.priority.compareTo(b.priority);
     });
-  int need(Goal g) {
-    final plan = p.data.planFor(g, p.today);
-    if (plan != null) return plan.monthlyCents;
-    final planned = g.plannedCents ?? 0;
-    final perYear = g.frequency.perYear == 0 ? 12 : g.frequency.perYear;
-    return planned * perYear ~/ 12;
-  }
+  int need(Goal g) => p.data.monthlyCommitmentFor(g, p.today);
 
   final funded = <int, int>{};
   for (final g in verdictInputs.where((g) => g.essential && g.priority <= 2)) {

@@ -156,7 +156,7 @@ class SavingsGoalCard extends StatelessWidget {
     // Money already promised to other goals is not available to this one.
     final others = data.goals
         .where((g) => !g.longTerm && g.id != goal.id)
-        .fold<int>(0, (s, g) => s + (data.planFor(g, today)?.monthlyCents ?? 0));
+        .fold<int>(0, (s, g) => s + data.monthlyCommitmentFor(g, today));
     final free = flow.unallocatedCents - others;
     final late = plan.expectedDate == null ||
         plan.expectedDate!.isAfter(goal.targetDate!);
