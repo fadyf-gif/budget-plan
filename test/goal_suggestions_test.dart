@@ -235,7 +235,7 @@ void handMadePayoffTests() {
       final account = await s.save('accounts', {
         'name': 'Mortgage',
         'kind': 'mortgage',
-        'opening_cents': -27660000,
+        'opening_cents': 27660000,
         'as_of': '2026-01-01',
       });
       await s.save('mortgages', {
@@ -283,7 +283,7 @@ void handMadePayoffTests() {
       final account = await s.save('accounts', {
         'name': 'Car loan',
         'kind': 'loan',
-        'opening_cents': -1800000,
+        'opening_cents': 1800000,
         'as_of': '2026-01-01',
       });
       await s.save('goals', {
@@ -332,7 +332,7 @@ void loanPayoffTests() {
       await s.save('accounts', {
         'name': 'Car loan',
         'kind': kind,
-        'opening_cents': -1800000,
+        'opening_cents': 1800000,
         'as_of': '2026-01-01',
         if (rateBps != null) 'rate_bps': rateBps,
       });
@@ -381,7 +381,7 @@ void loanPayoffTests() {
       await s.save('accounts', {
         'name': 'Mortgage',
         'kind': 'mortgage',
-        'opening_cents': -27660000,
+        'opening_cents': 27660000,
         'as_of': '2026-01-01',
       });
       final suggestions = suggestGoals(Planning(s.data, s.today));
