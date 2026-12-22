@@ -1194,12 +1194,29 @@ Future<void> editEntry(BuildContext context, {Entry? entry}) async {
   );
 }
 
+/// The category chosen when a goal is about clearing a debt.
+const _payoffCategory = 'Debt payoff';
+
+/// Every category that means a debt. The suggested mortgage and debt goals
+/// were already filed under their own names, so a goal made either way opens
+/// in the form the same way.
+const _payoffCategories = {_payoffCategory, 'Mortgage', 'Debt'};
+
 Future<int?> editGoal(BuildContext context,
     {Goal? goal, bool long = false}) async {
   final store = AppScope.store(context);
   final isLong = goal?.longTerm ?? long;
   // The button that opened the form may be gone once the goal is saved.
   final root = Navigator.of(context, rootNavigator: true).context;
+  // Debts the household could aim to clear. A goal pointing at one of these
+  // is a payoff: it is reached by paying the balance down, not by saving the
+  // amount up, so the form asks different questions.
+  final debts = [
+    for (final a in store.data.openAccounts)
+      if (a.kind.isLiability) (a.id as Object, a.name),
+  ];
+  bool paysOffDebt(DbRow v) =>
+      _payoffCategories.contains(v['category'] as String?);
   final id = await _edit(
     context,
     table: 'goals',
@@ -1221,9 +1238,29 @@ Future<int?> editGoal(BuildContext context,
             'priority': 3,
             'can_delay': 1,
           },
-    prepare: (v) => {...v, 'kind': isLong ? 'long' : 'short'},
+    prepare: (v) {
+      final row = {...v, 'kind': isLong ? 'long' : 'short'};
+      if (!paysOffDebt(v)) return row;
+      // A payoff takes its figures from the debt: what was borrowed is the
+      // target and what has been repaid is the progress, so neither is typed
+      // in and neither can drift from the account.
+      final debt = store.data.account(v['linked_account_id'] as int? ?? -1);
+      if (debt == null) return row;
+      final owing = store.data.balanceOf(debt).abs();
+      final original =
+          store.data.mortgageFor(debt.id)?.originalCents ?? owing;
+      return {
+        ...row,
+        'target_cents': original,
+        'saved_cents': original > owing ? original - owing : 0,
+        'saving_account_id': null,
+      };
+    },
     validate: (v) {
-      if (isLong) return null;
+      if (paysOffDebt(v) && v['linked_account_id'] == null) {
+        return 'Choose which debt this clears.';
+      }
+      if (isLong || paysOffDebt(v)) return null;
       if ((v['target_cents'] as int? ?? 0) <= 0) {
         return 'The target must be above zero.';
       }
@@ -1237,19 +1274,41 @@ Future<int?> editGoal(BuildContext context,
           options: [
             for (final c in isLong
                 ? ['Retirement', "Children's education", 'Long-term wealth']
-                : ['Emergency fund', 'Vacation', 'Car', 'Home renovation', 'Large purchase', 'Other'])
+                : [
+                    'Emergency fund',
+                    'Vacation',
+                    'Car',
+                    'Home renovation',
+                    'Large purchase',
+                    'Other'
+                  ])
               (c, c),
+            if (debts.isNotEmpty) (_payoffCategory, 'Pay off a debt'),
           ]),
+      if (debts.isNotEmpty)
+        Field('linked_account_id', 'Which debt', FieldType.choice,
+            options: debts,
+            why: 'The balance, the payment and the payoff date all come from '
+                'the debt itself, so there is nothing to enter twice. Extra '
+                'you put against it saves interest rather than earning a '
+                'return.',
+            visible: paysOffDebt),
       if (!isLong) ...[
-        const Field('target_cents', 'Target amount', FieldType.money,
-            required: true, empty: 0),
-        const Field('saved_cents', 'Already saved', FieldType.money, empty: 0),
-        const Field('target_date', 'Wanted by', FieldType.date, required: true),
+        Field('target_cents', 'Target amount', FieldType.money,
+            required: true, empty: 0, visible: (v) => !paysOffDebt(v)),
+        Field('saved_cents', 'Already saved', FieldType.money,
+            empty: 0, visible: (v) => !paysOffDebt(v)),
+        Field('target_date', 'Wanted by', FieldType.date,
+            required: true,
+            why: 'For a debt, the date you would like it cleared by.'),
       ] else ...[
-        const Field('saved_cents', 'Invested so far', FieldType.money,
-            empty: 0),
-        const Field('years', 'Years until you need it', FieldType.whole,
-            required: true, min: 1, max: 100),
+        Field('saved_cents', 'Invested so far', FieldType.money,
+            empty: 0, visible: (v) => !paysOffDebt(v)),
+        Field('years', 'Years until you need it', FieldType.whole,
+            required: true,
+            min: 1,
+            max: 100,
+            visible: (v) => !paysOffDebt(v)),
       ],
       if (!isLong) ...[
         const Field('priority', 'Priority', FieldType.choice,
@@ -1282,7 +1341,13 @@ Future<int?> editGoal(BuildContext context,
           FieldType.money,
           why: isLong
               ? 'Drives the projection.'
-              : 'Optional. Gives an expected completion date.'),
+              : 'Optional. Gives an expected completion date.',
+          visible: (v) => !paysOffDebt(v)),
+      Field('planned_cents', 'Extra against the debt each time',
+          FieldType.money,
+          why: 'On top of the regular payment. It shortens the debt and '
+              'saves interest; it does not earn a return.',
+          visible: paysOffDebt),
       if (store.data.openAccounts.any((a) => !a.kind.isLiability))
         Field('funding_account_id', 'Money comes from (optional)',
             FieldType.choice,
@@ -1294,6 +1359,8 @@ Future<int?> editGoal(BuildContext context,
         Field('saving_account_id', 'Money is kept in (optional)',
             FieldType.choice,
             why: 'Confirmed contributions are moved into this account.',
+            // A debt is not somewhere money is kept.
+            visible: (v) => !paysOffDebt(v),
             options: [
               for (final a in store.data.openAccounts)
                 if (!a.kind.isLiability) (a.id as Object, a.name),
