@@ -23,6 +23,7 @@ Goal? byKey(Store s, String key) =>
 
 void main() {
   handMadePayoffTests();
+  loanPayoffTests();
   test('a couple with a mortgage and a child gets all three core goals',
       () async {
     final s = await couple();
@@ -319,6 +320,86 @@ void handMadePayoffTests() {
       expect(s.data.isPayoffGoal(goal), isFalse);
       expect(s.data.payoffFor(goal, s.today), isNull);
       expect(s.data.planFor(goal, s.today), isNotNull);
+    });
+  });
+}
+
+/// Every debt is worth clearing, not only a mortgage or a costly card.
+void loanPayoffTests() {
+  group('a loan', () {
+    Future<Store> withLoan(String kind, {int? rateBps}) async {
+      final s = await memoryStore();
+      await s.save('accounts', {
+        'name': 'Car loan',
+        'kind': kind,
+        'opening_cents': -1800000,
+        'as_of': '2026-01-01',
+        if (rateBps != null) 'rate_bps': rateBps,
+      });
+      return s;
+    }
+
+    test('is suggested as a goal to pay off', () async {
+      final s = await withLoan('loan', rateBps: 620);
+      addTearDown(s.close);
+      final loan =
+          suggestGoals(Planning(s.data, s.today)).singleWhere(
+              (g) => g.name == 'Pay off Car loan');
+      expect(loan.category, 'Debt');
+      expect(loan.targetCents, 1800000);
+      expect(loan.rationale, contains('6.2%'));
+      expect(loan.rationale, contains('saves interest'));
+      await s.close();
+    });
+
+    test('once adopted it behaves as a payoff, not as savings', () async {
+      final s = await withLoan('loan', rateBps: 620);
+      addTearDown(s.close);
+      final suggestion = suggestGoals(Planning(s.data, s.today))
+          .singleWhere((g) => g.name == 'Pay off Car loan');
+      await s.adoptSuggestion(suggestion, 'active');
+      final goal = s.data.goals.single;
+      expect(s.data.isPayoffGoal(goal), isTrue);
+      expect(s.data.planFor(goal, s.today), isNull);
+      expect(s.data.payoffFor(goal, s.today)!.owingCents, 1800000);
+      await s.close();
+    });
+
+    test('says so when no rate is recorded rather than assuming one',
+        () async {
+      final s = await withLoan('loan');
+      addTearDown(s.close);
+      final loan = suggestGoals(Planning(s.data, s.today))
+          .singleWhere((g) => g.name == 'Pay off Car loan');
+      expect(loan.assumptions.join(), contains('No interest rate'));
+      await s.close();
+    });
+
+    test('a mortgage with no terms recorded is still suggested', () async {
+      final s = await memoryStore();
+      addTearDown(s.close);
+      await s.save('accounts', {
+        'name': 'Mortgage',
+        'kind': 'mortgage',
+        'opening_cents': -27660000,
+        'as_of': '2026-01-01',
+      });
+      final suggestions = suggestGoals(Planning(s.data, s.today));
+      final mortgage =
+          suggestions.singleWhere((g) => g.name == 'Pay off Mortgage');
+      expect(mortgage.category, 'Mortgage');
+      expect(mortgage.rationale, contains('rate and amortization'));
+      await s.close();
+    });
+
+    test('a mortgage with terms is suggested once, not twice', () async {
+      final s = await couple();
+      addTearDown(s.close);
+      final forMortgage = suggestGoals(Planning(s.data, s.today))
+          .where((g) => g.linkedAccountId != null)
+          .where((g) => s.data.account(g.linkedAccountId!)?.kind ==
+              AccountKind.mortgage);
+      expect(forMortgage, hasLength(1));
     });
   });
 }

@@ -79,6 +79,48 @@ List<GoalSuggestion> suggestGoals(Planning p) {
     ));
   }
 
+  // Any other debt with a balance: a car loan or a line of credit ends the
+  // same way a mortgage does, by being paid off, and it is worth tracking as
+  // a goal in its own right. This also catches a mortgage whose rate and
+  // amortization have not been recorded yet, which the mortgage suggestion
+  // below cannot see.
+  final alreadySuggested = {
+    for (final s in out) s.linkedAccountId,
+    for (final m in p.mortgages) m.account.id,
+  };
+  for (final d in p.debts.where((d) => d.balanceCents > 0)) {
+    if (alreadySuggested.contains(d.account.id)) continue;
+    final isMortgage = d.account.kind == AccountKind.mortgage;
+    final rate = d.rateBps;
+    out.add(GoalSuggestion(
+      key: 'payoff-${d.account.id}',
+      name: 'Pay off ${d.account.name}',
+      longTerm: isMortgage,
+      category: isMortgage ? 'Mortgage' : 'Debt',
+      // Measured by what has been paid off. Without the original amount
+      // there is nothing to measure against, so progress starts at nothing.
+      targetCents: d.balanceCents,
+      savedCents: 0,
+      priority: isMortgage ? 3 : 4,
+      linkedAccountId: d.account.id,
+      rationale: isMortgage
+          ? 'Owing ${formatMoney(d.balanceCents, showCents: false)}. Record '
+              'the rate and amortization on the mortgage to see when it '
+              'clears and what paying extra would save.'
+          : 'Owing ${formatMoney(d.balanceCents, showCents: false)}'
+              '${rate == null ? '' : ' at ${rate / 100}%'}. This is reached '
+              'by paying the balance down to nothing, so extra against it '
+              'saves interest rather than earning a return.',
+      assumptions: [
+        if (rate == null)
+          'No interest rate is recorded for this debt, so the cost of '
+              'carrying it is not counted.',
+      ],
+      notes: 'Remove this suggestion if you would rather not track this debt '
+          'as a goal.',
+    ));
+  }
+
   // Emergency savings, when cash is below the target.
   final core = p.spending.coreCents;
   if (core > 0 && p.liquidCents < p.emergencyTargetCents) {
