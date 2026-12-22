@@ -115,9 +115,9 @@ List<GoalSuggestion> suggestGoals(Planning p) {
         if (rate == null)
           'No interest rate is recorded for this debt, so the cost of '
               'carrying it is not counted.',
+        'Remove this suggestion if you would rather not track this debt as '
+            'a goal.',
       ],
-      notes: 'Remove this suggestion if you would rather not track this debt '
-          'as a goal.',
     ));
   }
 
