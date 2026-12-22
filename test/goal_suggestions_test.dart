@@ -240,10 +240,11 @@ void handMadePayoffTests() {
       await s.save('mortgages', {
         'account_id': account,
         'original_cents': 50000000,
+        'original_months': 300,
+        'remaining_months': 228,
         'rate_bps': 489,
+        'frequency': 'monthly',
         'payment_cents': 288000,
-        'payment_frequency': 'monthly',
-        'amortization_months': 300,
       });
       // What the form writes when "Pay off a debt" is chosen: the figures
       // come from the debt, not from anything typed in.
