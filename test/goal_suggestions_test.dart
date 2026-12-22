@@ -22,6 +22,7 @@ Goal? byKey(Store s, String key) =>
     s.data.allGoals.where((g) => g.suggestionKey == key).firstOrNull;
 
 void main() {
+  handMadePayoffTests();
   test('a couple with a mortgage and a child gets all three core goals',
       () async {
     final s = await couple();
@@ -220,5 +221,103 @@ void main() {
     expect(row['name'], 'Trip');
     expect(row['suggestion_key'], isNull);
     expect(row['customized'], 0);
+  });
+}
+
+/// A goal made by hand, not adopted from a suggestion. This is the path the
+/// household actually used, and before this it could only ever be savings.
+void handMadePayoffTests() {
+  group('a goal made by hand', () {
+    test('can be about clearing a debt', () async {
+      final s = await memoryStore();
+      addTearDown(s.close);
+      final account = await s.save('accounts', {
+        'name': 'Mortgage',
+        'kind': 'mortgage',
+        'opening_cents': -27660000,
+        'as_of': '2026-01-01',
+      });
+      await s.save('mortgages', {
+        'account_id': account,
+        'original_cents': 50000000,
+        'rate_bps': 489,
+        'payment_cents': 288000,
+        'payment_frequency': 'monthly',
+        'amortization_months': 300,
+      });
+      // What the form writes when "Pay off a debt" is chosen: the figures
+      // come from the debt, not from anything typed in.
+      final owing = s.data.balanceOf(s.data.account(account)!).abs();
+      await s.save('goals', {
+        'name': 'Pay off the mortgage',
+        'kind': 'short',
+        'category': 'Debt payoff',
+        'linked_account_id': account,
+        'target_cents': 50000000,
+        'saved_cents': 50000000 - owing,
+        'target_date': '2031-06-01',
+        'frequency': 'monthly',
+      });
+
+      final goal = s.data.goals.single;
+      expect(s.data.isPayoffGoal(goal), isTrue);
+      expect(s.data.planFor(goal, s.today), isNull,
+          reason: 'it is not a sum to accumulate');
+
+      final payoff = s.data.payoffFor(goal, s.today)!;
+      expect(payoff.owingCents, owing);
+      expect(payoff.originalCents, 50000000);
+      expect(payoff.repaidCents, 50000000 - owing);
+      expect(payoff.percentDone, greaterThan(0));
+      expect(payoff.percentDone, lessThan(100));
+      expect(payoff.monthlyPaymentCents, greaterThan(0));
+      expect(payoff.progressUnknown, isFalse);
+    });
+
+    test('without the original amount it admits it cannot show progress',
+        () async {
+      final s = await memoryStore();
+      addTearDown(s.close);
+      final account = await s.save('accounts', {
+        'name': 'Car loan',
+        'kind': 'loan',
+        'opening_cents': -1800000,
+        'as_of': '2026-01-01',
+      });
+      await s.save('goals', {
+        'name': 'Clear the car loan',
+        'kind': 'short',
+        'category': 'Debt payoff',
+        'linked_account_id': account,
+        'target_cents': 1800000,
+        'saved_cents': 0,
+        'target_date': '2029-01-01',
+        'frequency': 'monthly',
+      });
+      final payoff = s.data.payoffFor(s.data.goals.single, s.today)!;
+      expect(payoff.progressUnknown, isTrue);
+      expect(payoff.percentDone, 0);
+      expect(payoff.owingCents, 1800000);
+      // No terms recorded, so no payoff date is invented.
+      expect(payoff.clearedOn, isNull);
+    });
+
+    test('an ordinary savings goal is untouched by any of this', () async {
+      final s = await memoryStore();
+      addTearDown(s.close);
+      await s.save('goals', {
+        'name': 'Vacation',
+        'kind': 'short',
+        'category': 'Vacation',
+        'target_cents': 500000,
+        'saved_cents': 100000,
+        'target_date': '2027-07-01',
+        'frequency': 'monthly',
+      });
+      final goal = s.data.goals.single;
+      expect(s.data.isPayoffGoal(goal), isFalse);
+      expect(s.data.payoffFor(goal, s.today), isNull);
+      expect(s.data.planFor(goal, s.today), isNotNull);
+    });
   });
 }
